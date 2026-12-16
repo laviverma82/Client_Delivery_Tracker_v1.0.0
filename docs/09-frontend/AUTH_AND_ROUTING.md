@@ -62,13 +62,18 @@ sequenceDiagram
 /approvals
 /invoices
 /clients
+/finance
+/finance/employees
+/finance/employees/:id
+/finance/clients
+/finance/clients/:id
 /settings/users
 /settings/lookups
 /settings/audit
 /settings/import
 ```
 
-Redirects: `/` → `/dashboard`, `/candidates` → `/employees`, `/leaves` → `/leave`.
+Redirects: `/` → `/dashboard` (or `/finance` for `FINANCE_OWNER`), `/candidates` → `/employees`, `/leaves` → `/leave`. `FINANCE_OWNER` deep links outside `/finance` redirect to `/finance`.
 
 ```mermaid
 flowchart TB
@@ -81,7 +86,7 @@ flowchart TB
   Authed -->|yes| Page
 ```
 
-Fine-grained **action** gates live on each page (not separate route trees per role).
+Fine-grained **action** gates live on each page (not separate route trees per role), except `FINANCE_OWNER` which is limited to Finance routes.
 
 ## 4. Role → default landing
 
@@ -90,20 +95,22 @@ Fine-grained **action** gates live on each page (not separate route trees per ro
 | `ADMIN` | `/dashboard` |
 | `DELIVERY_OWNER` | `/dashboard` |
 | `ACCOUNT_OWNER` | `/dashboard` (Approvals for workflow) |
+| `FINANCE_OWNER` | `/finance` (Finance-only shell) |
 
 ## 5. Nav visibility (UX only)
 
-| Nav item | ADMIN | DELIVERY_OWNER | ACCOUNT_OWNER |
-|----------|-------|----------------|---------------|
-| Dashboard | Y | Y | Y |
-| Employees | Y | Y | Y |
-| Leave | Y | Y | Y |
-| Timesheets | Y | Y | Y |
-| Delivery Reviews | Y | Y | Y |
-| Approvals | Y | — | Y |
-| Invoices | Y | Y | Y |
-| Clients | Y | Y | Y |
-| Settings | Y | — | — |
+| Nav item | ADMIN | DELIVERY_OWNER | ACCOUNT_OWNER | FINANCE_OWNER |
+|----------|-------|----------------|---------------|---------------|
+| Dashboard | Y | Y | Y | — |
+| Employees | Y | Y | Y | — |
+| Leave | Y | Y | Y | — |
+| Timesheets | Y | Y | Y | — |
+| Delivery Reviews | Y | Y | Y | — |
+| Approvals | Y | — | Y | — |
+| Invoices | Y | Y | Y | — |
+| Clients | Y | Y | Y | — |
+| Finance | Y | — | — | Y |
+| Settings | Y | — | — | — |
 
 Authoritative matrix: [../11-security/PERMISSION_MATRIX.md](../11-security/PERMISSION_MATRIX.md).
 

@@ -19,6 +19,8 @@ import { CandidatesService } from './candidates.service';
 import {
   CreateBenchFeedbackDto,
   CreateCandidateDto,
+  EndPlacementDto,
+  MarkInactiveDto,
   ReleaseCandidateDto,
   UpdateCandidateDto,
 } from './dto/candidates.dto';
@@ -104,6 +106,17 @@ export class CandidatesController {
     return this.candidates.addBenchFeedback(user, id, dto);
   }
 
+  @Post(':id/end-placement')
+  @Roles(Role.ADMIN, Role.DELIVERY_OWNER)
+  endPlacement(
+    @Param('id') id: string,
+    @Body() dto: EndPlacementDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.candidates.endPlacement(user, id, dto);
+  }
+
+  /** @deprecated Prefer end-placement; semantics are now Active + Bench. */
   @Post(':id/release')
   @Roles(Role.ADMIN, Role.DELIVERY_OWNER)
   release(
@@ -111,7 +124,17 @@ export class CandidatesController {
     @Body() dto: ReleaseCandidateDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.candidates.release(user, id, dto);
+    return this.candidates.endPlacement(user, id, dto);
+  }
+
+  @Post(':id/mark-inactive')
+  @Roles(Role.ADMIN, Role.DELIVERY_OWNER)
+  markInactive(
+    @Param('id') id: string,
+    @Body() dto: MarkInactiveDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.candidates.markInactive(user, id, dto);
   }
 
   @Delete(':id')

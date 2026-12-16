@@ -43,6 +43,11 @@ export default function ClientsPage() {
   const { costCenter, costCenterParam } = useCostCenter();
   const qc = useQueryClient();
   const isAdmin = user?.role === 'ADMIN';
+  const canMutateClients =
+    user?.role === 'ADMIN' ||
+    user?.role === 'DELIVERY_OWNER' ||
+    user?.role === 'ACCOUNT_OWNER';
+  const canDeleteClients = user?.role === 'ADMIN';
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Client | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -176,9 +181,11 @@ export default function ClientsPage() {
         title="Clients"
         description="Normalized client master used across employees and dashboards."
         actions={
-          <button type="button" className={btnPrimary} onClick={openCreate}>
-            New client
-          </button>
+          canMutateClients ? (
+            <button type="button" className={btnPrimary} onClick={openCreate}>
+              New client
+            </button>
+          ) : undefined
         }
       />
 
@@ -190,9 +197,11 @@ export default function ClientsPage() {
           title="No clients"
           description="Add a client before creating employees."
           action={
-            <button type="button" className={btnPrimary} onClick={openCreate}>
-              New client
-            </button>
+            canMutateClients ? (
+              <button type="button" className={btnPrimary} onClick={openCreate}>
+                New client
+              </button>
+            ) : undefined
           }
         />
       ) : (
@@ -223,31 +232,35 @@ export default function ClientsPage() {
                   <td className={tdClass}>{ownerNames(c.accountOwners)}</td>
                   <td className={tdClass}>
                     <StatusPill
-                      status={c.isActive === false ? 'RELEASED' : 'ACTIVE'}
+                      status={c.isActive === false ? 'INACTIVE' : 'ACTIVE'}
                     />
                   </td>
                   <td className={tdClass}>
                     <div className="flex gap-2">
-                      <button
-                        type="button"
-                        className={btnSecondary}
-                        onClick={() => openEdit(c)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className={btnDanger}
-                        onClick={() => {
-                          if (
-                            window.confirm(`Soft-delete client “${c.name}”?`)
-                          ) {
-                            deleteMut.mutate(c.id);
-                          }
-                        }}
-                      >
-                        Delete
-                      </button>
+                      {canMutateClients && (
+                        <button
+                          type="button"
+                          className={btnSecondary}
+                          onClick={() => openEdit(c)}
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {canDeleteClients && (
+                        <button
+                          type="button"
+                          className={btnDanger}
+                          onClick={() => {
+                            if (
+                              window.confirm(`Soft-delete client “${c.name}”?`)
+                            ) {
+                              deleteMut.mutate(c.id);
+                            }
+                          }}
+                        >
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

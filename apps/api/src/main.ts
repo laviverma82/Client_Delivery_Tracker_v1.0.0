@@ -1,10 +1,13 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Allow optional callout images (base64) on delivery-review upserts.
+  app.useBodyParser('json', { limit: '4mb' });
 
   app.setGlobalPrefix('api/v1', {
     exclude: ['health', 'ready', 'metrics'],

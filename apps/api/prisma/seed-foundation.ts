@@ -92,7 +92,7 @@ export async function seedLookups(prisma: PrismaClient) {
   await seedLookupType(prisma, 'EMPLOYMENT_STATUS', [
     { code: 'ACTIVE', label: 'Active', sortOrder: 1 },
     { code: 'ON_LEAVE', label: 'On Leave', sortOrder: 2 },
-    { code: 'RELEASED', label: 'Released', sortOrder: 3 },
+    { code: 'INACTIVE', label: 'Inactive', sortOrder: 3 },
     { code: 'BACKUP_BENCH', label: 'Backup/Bench', sortOrder: 4 },
   ]);
 
@@ -235,7 +235,15 @@ export async function seedFoundationUsersForOrg(
     password: demoPassword,
   });
 
-  return { admin, dm, am, adminEmail };
+  const fo = await upsertUser(prisma, {
+    organizationId,
+    email: 'finance@brickred.local',
+    fullName: 'Demo Finance Owner',
+    role: Role.FINANCE_OWNER,
+    password: demoPassword,
+  });
+
+  return { admin, dm, am, fo, adminEmail };
 }
 
 export async function seedFoundation(prisma: PrismaClient) {
@@ -257,8 +265,13 @@ export async function seedFoundation(prisma: PrismaClient) {
     admin: brickred.admin,
     dm: brickred.dm,
     am: brickred.am,
+    fo: brickred.fo,
     adminEmail: brickred.adminEmail,
-    demoUsers: ['dm@brickred.local', 'am@brickred.local'] as const,
+    demoUsers: [
+      'dm@brickred.local',
+      'am@brickred.local',
+      'finance@brickred.local',
+    ] as const,
     organizations: orgs.map((o) => o.slug),
   };
 }

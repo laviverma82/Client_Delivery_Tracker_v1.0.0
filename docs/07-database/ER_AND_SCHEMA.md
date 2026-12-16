@@ -2,26 +2,27 @@
 
 ## Purpose
 
-Canonical relational design for CDT MVP entities and constraints.
+Canonical relational design for CDT entities, primary keys, and foreign keys.
 
 ## Audience
 
-Database architects, backend engineers.
+Database architects, backend engineers, Power BI / analytics.
 
-## Scope
+## Source of truth
 
-MVP tables for Client, Candidate, Leave, Timesheet, DeliveryReview, Lookups, User, AuditLog. Half-day/holiday calendars and multi-engagement are Future.
+Prisma schema: `apps/api/prisma/schema.prisma`  
+Physical tables use snake_case names via `@@map`.
 
 ## Definitions
 
 | Convention | Rule |
 |------------|------|
-| PK | UUID `id` |
-| Public business id | `public_id` unique text (`CD-`, `LV-`, `TSH-`, `DEL-`) |
+| PK | UUID `id` (except `id_sequences`: composite `(organization_id, prefix)`) |
+| Public business id | `public_id` unique per org (`CD-`, `LV-`, `TSH-`, `INV-`, `DEL-`) |
+| Tenant scope | Most tables FK → `organizations.id` |
 | Soft delete | `deleted_at timestamptz NULL` where applicable |
-| Soft release | Candidate `status` / `released_at` (not delete) |
+| Soft release | Candidate `status` / `released_at` (not hard delete) |
 | Period | `year_month` text `YYYY-MM` |
-| Percent | `numeric(5,2)` 0–100 |
 
 ---
 
@@ -29,254 +30,297 @@ MVP tables for Client, Candidate, Leave, Timesheet, DeliveryReview, Lookups, Use
 
 ```mermaid
 erDiagram
+  organizations ||--o{ users : has
+  organizations ||--o{ clients : has
+  organizations ||--o{ client_ownerships : has
+  organizations ||--o{ candidates : has
+  organizations ||--o{ candidate_bench_feedback : has
+  organizations ||--o{ leaves : has
+  organizations ||--o{ timesheets : has
+  organizations ||--o{ invoices : has
+  organizations ||--o{ delivery_reviews : has
+  organizations ||--o{ audit_logs : has
+  organizations ||--o{ id_sequences : has
+
   users ||--o{ refresh_tokens : has
-  users ||--o{ audit_logs : actor
-  users ||--o{ leaves : requested
-  users ||--o{ leaves : approved
-  users ||--o{ candidates : released_by
+  users ||--o{ client_ownerships : owns
+  users ||--o{ candidates : "released_by"
+  users ||--o{ candidates : "account_manager"
+  users ||--o{ candidates : "delivery_owner"
+  users ||--o{ candidates : "sales_owner"
+  users ||--o{ candidate_bench_feedback : authors
+  users ||--o{ leaves : "requested_by"
+  users ||--o{ leaves : approves
+  users ||--o{ timesheets : approves
+  users ||--o{ invoices : generates
+  users ||--o{ invoices : reviews
+  users ||--o{ delivery_reviews : reviews
+  users ||--o{ audit_logs : "actor"
+
+  clients ||--o{ client_ownerships : has
   clients ||--o{ candidates : employs
+
   candidates ||--o{ leaves : has
   candidates ||--o{ timesheets : has
-  candidates ||--o{ delivery_reviews : has
+  candidates ||--o{ invoices : has
+  candidates ||--o{ delivery_review_employee_notes : mentioned
+  candidates ||--o{ candidate_bench_feedback : has
+  clients ||--o{ delivery_reviews : has
+  delivery_reviews ||--o{ delivery_review_employee_notes : has
+
+  timesheets ||--o| invoices : "1:1"
+
   lookup_types ||--o{ lookup_values : contains
-  id_sequences ||--|| id_sequences : allocates
+
+  organizations {
+    uuid id PK
+    text slug UK
+    text name
+  }
 
   users {
     uuid id PK
-    text email UK
-    text password_hash
+    uuid organization_id FK
+    text email
     text full_name
     enum role
     boolean is_active
   }
 
+  refresh_tokens {
+    uuid id PK
+    uuid user_id FK
+    text token_hash UK
+  }
+
   clients {
     uuid id PK
+    uuid organization_id FK
     text name
-    text name_normalized UK
+    text name_normalized
     text code
+    text cost_center
+  }
+
+  client_ownerships {
+    uuid id PK
+    uuid organization_id FK
+    uuid client_id FK
+    uuid user_id FK
+    enum ownership_role
   }
 
   candidates {
     uuid id PK
-    text public_id UK
+    uuid organization_id FK
+    text public_id
+    enum category
     uuid client_id FK
     text full_name
+    uuid account_manager_user_id FK
+    uuid delivery_owner_user_id FK
+    uuid sales_owner_user_id FK
+    uuid released_by_id FK
     enum status
-    timestamptz released_at
+  }
+
+  candidate_bench_feedback {
+    uuid id PK
+    uuid organization_id FK
+    uuid candidate_id FK
+    uuid author_user_id FK
+    enum kind
   }
 
   leaves {
     uuid id PK
-    text public_id UK
+    uuid organization_id FK
+    text public_id
     uuid candidate_id FK
+    text leave_type_code
+    uuid requested_by_id FK
+    uuid approver_id FK
     enum status
-    date start_date
-    date end_date
-    numeric days
   }
 
   timesheets {
     uuid id PK
-    text public_id UK
+    uuid organization_id FK
+    text public_id
     uuid candidate_id FK
     text year_month
-    numeric working_days
-    numeric days_worked
-    numeric attendance_pct
+    uuid approved_by_id FK
+    enum approval_status
+  }
+
+  invoices {
+    uuid id PK
+    uuid organization_id FK
+    text public_id
+    uuid candidate_id FK
+    uuid timesheet_id FK_UK
+    uuid generated_by_id FK
+    uuid reviewed_by_id FK
+    enum status
   }
 
   delivery_reviews {
     uuid id PK
-    text public_id UK
-    uuid candidate_id FK
+    uuid organization_id FK
+    text public_id
+    uuid client_id FK
     text year_month
-    enum health
-    text escalation_notes
+    uuid reviewer_id FK
+    enum engagement_health
+  }
+
+  delivery_review_employee_notes {
+    uuid id PK
+    uuid delivery_review_id FK
+    uuid candidate_id FK
+    enum note_type
+    text notes
+  }
+
+  lookup_types {
+    uuid id PK
+    text code UK
+  }
+
+  lookup_values {
+    uuid id PK
+    uuid type_id FK
+    text code
+    text label
   }
 
   audit_logs {
     uuid id PK
+    uuid organization_id FK
     text entity_type
     uuid entity_id
-    text action
     uuid actor_user_id FK
+  }
+
+  id_sequences {
+    uuid organization_id PK_FK
+    text prefix PK
+    int next_value
   }
 ```
 
-## Tables
+---
 
-### users
+## Primary keys
 
-| Column | Type | Notes |
-|--------|------|-------|
-| id | uuid PK | |
-| email | citext/text unique | login |
-| password_hash | text | bcrypt/argon2 |
-| full_name | text | |
-| role | enum | `ADMIN`, `DELIVERY_MANAGER`, `HR`, `INTERNAL_MANAGER` |
-| is_active | boolean | default true |
-| created_at / updated_at | timestamptz | |
-| deleted_at | timestamptz null | soft delete |
+| Table | Primary key |
+|-------|-------------|
+| `organizations` | `id` |
+| `users` | `id` |
+| `refresh_tokens` | `id` |
+| `clients` | `id` |
+| `client_ownerships` | `id` |
+| `candidates` | `id` |
+| `candidate_bench_feedback` | `id` |
+| `leaves` | `id` |
+| `timesheets` | `id` |
+| `invoices` | `id` |
+| `delivery_reviews` | `id` |
+| `delivery_review_employee_notes` | `id` |
+| `lookup_types` | `id` |
+| `lookup_values` | `id` |
+| `audit_logs` | `id` |
+| `id_sequences` | `(organization_id, prefix)` |
 
-### refresh_tokens
+---
 
-| Column | Type | Notes |
-|--------|------|-------|
-| id | uuid PK | |
-| user_id | uuid FK → users | |
-| token_hash | text unique | store hash only |
-| expires_at | timestamptz | |
-| revoked_at | timestamptz null | |
-| created_at | timestamptz | |
+## Foreign key relationships
 
-### clients
+### Organization (tenant)
 
-| Column | Type | Notes |
-|--------|------|-------|
-| id | uuid PK | |
-| name | text | |
-| name_normalized | text unique | lower(trim) |
-| code | text null unique | optional |
-| is_active | boolean | |
-| created_at / updated_at / deleted_at | | |
+| From | FK | To |
+|------|----|----|
+| `users` | `organization_id` | `organizations.id` |
+| `clients` | `organization_id` | `organizations.id` |
+| `client_ownerships` | `organization_id` | `organizations.id` |
+| `candidates` | `organization_id` | `organizations.id` |
+| `candidate_bench_feedback` | `organization_id` | `organizations.id` |
+| `leaves` | `organization_id` | `organizations.id` |
+| `timesheets` | `organization_id` | `organizations.id` |
+| `invoices` | `organization_id` | `organizations.id` |
+| `delivery_reviews` | `organization_id` | `organizations.id` |
+| `audit_logs` | `organization_id` | `organizations.id` |
+| `id_sequences` | `organization_id` | `organizations.id` |
 
-### candidates
+### Users
 
-| Column | Type | Notes |
-|--------|------|-------|
-| id | uuid PK | |
-| public_id | text unique | `CD-#####` |
-| client_id | uuid FK → clients | |
-| full_name | text | |
-| email / mobile | text null | |
-| role_title | text null | deployed role |
-| sst_reference | text null | Future correlation |
-| joined_on | date null | |
-| status | enum | `ACTIVE`, `RELEASED` |
-| released_at | timestamptz null | |
-| released_by_id | uuid null FK → users | |
-| release_reason | text null | |
-| created_at / updated_at / deleted_at | | |
+| From | FK | To | Required |
+|------|----|----|----------|
+| `refresh_tokens` | `user_id` | `users.id` | Yes |
+| `client_ownerships` | `user_id` | `users.id` | Yes |
+| `candidates` | `released_by_id` | `users.id` | No |
+| `candidates` | `account_manager_user_id` | `users.id` | No |
+| `candidates` | `delivery_owner_user_id` | `users.id` | No |
+| `candidates` | `sales_owner_user_id` | `users.id` | No |
+| `candidate_bench_feedback` | `author_user_id` | `users.id` | Yes |
+| `leaves` | `requested_by_id` | `users.id` | Yes |
+| `leaves` | `approver_id` | `users.id` | No |
+| `timesheets` | `approved_by_id` | `users.id` | No |
+| `invoices` | `generated_by_id` | `users.id` | Yes |
+| `invoices` | `reviewed_by_id` | `users.id` | No |
+| `delivery_reviews` | `reviewer_id` | `users.id` | Yes |
+| `audit_logs` | `actor_user_id` | `users.id` | No |
 
-### leaves
+### Client / candidate / operations
 
-| Column | Type | Notes |
-|--------|------|-------|
-| id | uuid PK | |
-| public_id | text unique | `LV-#####` |
-| candidate_id | uuid FK | |
-| leave_type_code | text | lookup |
-| start_date / end_date | date | inclusive MVP |
-| days | numeric(5,2) | counted days |
-| status | enum | `DRAFT`, `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED` |
-| reason | text null | |
-| requested_by_id | uuid FK → users | |
-| approver_id | uuid null FK | |
-| approved_at / rejected_at | timestamptz null | |
-| rejection_reason | text null | |
-| created_at / updated_at / deleted_at | | |
+| From | FK | To | Cardinality | Notes |
+|------|----|----|-------------|-------|
+| `client_ownerships` | `client_id` | `clients.id` | N:1 | |
+| `candidates` | `client_id` | `clients.id` | N:1 | Optional (bench / non-billable) |
+| `leaves` | `candidate_id` | `candidates.id` | N:1 | |
+| `timesheets` | `candidate_id` | `candidates.id` | N:1 | Unique `(candidate_id, year_month)` |
+| `invoices` | `candidate_id` | `candidates.id` | N:1 | |
+| `invoices` | `timesheet_id` | `timesheets.id` | **1:1** | `timesheet_id` unique |
+| `delivery_reviews` | `client_id` | `clients.id` | N:1 | Unique `(client_id, year_month)` |
+| `delivery_review_employee_notes` | `delivery_review_id` | `delivery_reviews.id` | N:1 | Cascade |
+| `delivery_review_employee_notes` | `candidate_id` | `candidates.id` | N:1 | Unique per review |
+| `candidate_bench_feedback` | `candidate_id` | `candidates.id` | N:1 | |
 
-### timesheets
+### Lookups
 
-| Column | Type | Notes |
-|--------|------|-------|
-| id | uuid PK | |
-| public_id | text unique | `TSH-#####` |
-| candidate_id | uuid FK | |
-| year_month | text | `YYYY-MM` |
-| working_days | numeric(5,2) | |
-| approved_leave_days | numeric(5,2) | snapshot at calc |
-| days_worked | numeric(5,2) | derived |
-| attendance_pct | numeric(5,2) | days_worked/working_days*100 or ratio×100 — pick one; API docs say % |
-| utilization_pct | numeric(5,2) null | MVP may equal attendance or separate input |
-| remarks | text null | |
-| created_at / updated_at / deleted_at | | |
+| From | FK | To |
+|------|----|----|
+| `lookup_values` | `type_id` | `lookup_types.id` |
 
-**Unique:** `(candidate_id, year_month)` WHERE `deleted_at IS NULL`.
+**Logical only (no DB FK):** `leaves.leave_type_code` ↔ `lookup_values.code`  
+**Polymorphic (no DB FK):** `audit_logs.entity_id` + `entity_type`
 
-### delivery_reviews
+---
 
-| Column | Type | Notes |
-|--------|------|-------|
-| id | uuid PK | |
-| public_id | text unique | `DEL-#####` |
-| candidate_id | uuid FK | |
-| year_month | text | |
-| health | enum | `ON_TRACK`, `AT_RISK`, `ESCALATED` |
-| summary | text null | |
-| escalation_notes | text null | **required if ESCALATED** |
-| attendance_snapshot_pct | numeric(5,2) null | from timesheet |
-| reviewer_id | uuid FK → users | |
-| created_at / updated_at / deleted_at | | |
+## Power BI join cheat sheet
 
-**Unique:** `(candidate_id, year_month)` WHERE `deleted_at IS NULL`.
+| Need | Join |
+|------|------|
+| Candidate → Client | `candidates.client_id` → `clients.id` |
+| Candidate → Org | `candidates.organization_id` → `organizations.id` |
+| Timesheet → Candidate | `timesheets.candidate_id` → `candidates.id` |
+| Invoice → Timesheet | `invoices.timesheet_id` → `timesheets.id` |
+| Invoice → Candidate | `invoices.candidate_id` → `candidates.id` |
+| Leave → Candidate | `leaves.candidate_id` → `candidates.id` |
+| Delivery review → Client | `delivery_reviews.client_id` → `clients.id` |
+| Employee note → Candidate | `delivery_review_employee_notes.candidate_id` → `candidates.id` |
+| Client owners | `client_ownerships.client_id` → `clients.id`; `.user_id` → `users.id` |
+| Candidate owners | `account_manager_user_id` / `delivery_owner_user_id` / `sales_owner_user_id` → `users.id` |
 
-### lookup_types / lookup_values
+Prefer UUID `id` columns for relationships; use `public_id` for display/filters only.
 
-Types (MVP): `LEAVE_TYPE`, `CANDIDATE_STATUS` (if not enum-only), `ENGAGEMENT_HEALTH` (if not enum-only), `RELEASE_REASON`.
+---
 
-| lookup_values | |
-|---------------|--|
-| id, type_id, code, label, sort_order, is_active, timestamps |
+## Power BI modeling worksheet
 
-Prefer Postgres enums for closed sets (`role`, `leave.status`, `health`, `candidate.status`); lookups for admin-editable lists.
+CSV join list (paste into Excel / Power BI): [table_relationships.csv](./table_relationships.csv)
 
-### audit_logs
-
-| Column | Type | Notes |
-|--------|------|-------|
-| id | uuid PK | |
-| entity_type | text | e.g. `CANDIDATE` |
-| entity_id | uuid | |
-| entity_public_id | text null | |
-| action | text | e.g. `LEAVE_APPROVED` |
-| actor_user_id | uuid null FK | |
-| before_json | jsonb null | |
-| after_json | jsonb null | |
-| ip / user_agent | text null | optional |
-| created_at | timestamptz | append-only |
-
-### id_sequences
-
-| Column | Type | Notes |
-|--------|------|-------|
-| prefix | text PK | `CD`, `LV`, `TSH`, `DEL` |
-| next_value | int | transactional allocate |
-
-## Business constraints (DB + app)
-
-| Rule | Enforcement |
-|------|-------------|
-| One TS per candidate+month | Unique index |
-| One DR per candidate+month | Unique index |
-| Escalation notes | App check (+ optional CHECK) |
-| Approved leave only in calc | App query filter |
-| Soft release | status enum; no cascade delete of children |
-
-## MVP vs Future
-
-| Topic | MVP | Future |
-|-------|-----|--------|
-| Holiday calendar table | No | Yes |
-| Half-day leave | No (full days) | Yes |
-| Multi-engagement | 1 candidate↔1 client | Bridge table |
-| Attachments | No | `files` + object storage |
-
-## Trade-offs
-
-| Decision | Why |
-|----------|-----|
-| UUID PK + public_id | Stable FKs + human ops IDs |
-| `year_month` text | Simple filters; avoid timezone month bugs |
-| Enums for closed workflows | Integrity; fewer invalid codes |
-| Soft delete on operational rows | Recoverability |
-
-## Recommendations
-
-- Add CHECK `end_date >= start_date` on leaves.
-- Add CHECK `working_days > 0` on timesheets at write time (app) or flexible for drafts.
-- Never FK-cascade hard-delete candidates; release instead.
+Columns: `FromTable`, `FromColumn`, `ToTable`, `ToColumn`, `Cardinality`, `Required`, `Notes`
 
 ## References
 

@@ -27,7 +27,8 @@ export function normalizeDashboardSummary(
       raw.onTrackEngagements ?? breakdown.onTrack ?? 0,
     atRiskEngagements: raw.atRiskEngagements ?? breakdown.atRisk ?? 0,
     escalations: raw.escalations ?? breakdown.escalated ?? 0,
-    totalReleasedCandidates: raw.totalReleasedCandidates ?? 0,
+    totalInactiveCandidates:
+      raw.totalInactiveCandidates ?? raw.totalReleasedCandidates ?? 0,
     totalInvoiced: raw.totalInvoiced ?? 0,
     draftInvoiced: raw.draftInvoiced ?? 0,
     paidAmount: raw.paidAmount ?? 0,
@@ -41,7 +42,7 @@ export function normalizeDashboardSummary(
     approvedTimesheetsCount: raw.approvedTimesheetsCount ?? 0,
     avgUtilizationPct: raw.avgUtilizationPct ?? null,
     avgPaymentTatDays: raw.avgPaymentTatDays ?? null,
-    releasedInMonth: raw.releasedInMonth ?? 0,
+    inactiveInMonth: raw.inactiveInMonth ?? raw.releasedInMonth ?? 0,
     goodClientFeedback: raw.goodClientFeedback ?? 0,
     missingTimesheetsCount: raw.missingTimesheetsCount ?? 0,
     healthBreakdown: {

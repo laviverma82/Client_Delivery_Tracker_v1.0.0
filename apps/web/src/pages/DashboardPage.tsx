@@ -44,7 +44,6 @@ import {
 import OverdueReviewsAlert from '../components/dashboard/OverdueReviewsAlert';
 import DashboardKpiDetailModal from '../components/dashboard/DashboardKpiDetailModal';
 import { labelClass, tdClass, thClass } from '../components/ui/styles';
-import { exportDashboardKpiDetail } from '../lib/exportKpiExcel';
 import type { DashboardKpiId } from '../lib/types';
 
 function Icon({ children }: { children: ReactNode }) {
@@ -180,10 +179,9 @@ export default function DashboardPage() {
   const [selectedKpi, setSelectedKpi] = useState<{
     id: DashboardKpiId;
     label: string;
+    info?: string;
     team?: string;
   } | null>(null);
-  const [downloadingKpiId, setDownloadingKpiId] = useState<string | null>(null);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const clientsQuery = useQuery({
     queryKey: ['clients', 'all', costCenterParam],
@@ -312,36 +310,42 @@ export default function DashboardPage() {
         id: 'total',
         label: 'Total Employees (All Statuses)',
         value: summary?.totalCandidates ?? 0,
+        info: 'All employees in scope, including Active and Inactive.',
         icon: kpiIcons.users,
       },
       {
         id: 'active',
         label: 'Active Employees',
         value: summary?.activeCandidates ?? 0,
+        info: 'Employees currently with the organization (not marked Inactive).',
         icon: kpiIcons.users,
       },
       {
         id: 'billable',
         label: 'Billable Employees',
         value: summary?.billableHeadcount ?? 0,
+        info: 'Active employees placed on a client and billing.',
         icon: kpiIcons.users,
       },
       {
         id: 'non-billable',
         label: 'Non-billable Employees',
         value: summary?.nonBillableHeadcount ?? 0,
+        info: 'Active internal employees not placed on a client (e.g. Support, Leadership).',
         icon: kpiIcons.users,
       },
       {
         id: 'bench',
         label: 'Bench',
         value: summary?.benchHeadcount ?? 0,
+        info: 'Active employees between client placements (available for assignment).',
         icon: kpiIcons.users,
       },
       {
         id: 'on-track',
         label: 'On Track Engagements',
         value: summary?.onTrackEngagements ?? 0,
+        info: 'Clients marked On Track in delivery reviews for the selected period.',
         icon: kpiIcons.track,
         accent: 'from-success/40 via-success to-success/40',
       },
@@ -349,6 +353,7 @@ export default function DashboardPage() {
         id: 'at-risk',
         label: 'At Risk Engagements',
         value: summary?.atRiskEngagements ?? 0,
+        info: 'Clients flagged At Risk in delivery reviews for the selected period.',
         icon: kpiIcons.risk,
         accent: 'from-warning/40 via-warning to-warning/40',
       },
@@ -356,13 +361,15 @@ export default function DashboardPage() {
         id: 'escalations',
         label: 'Escalations',
         value: summary?.escalations ?? 0,
+        info: 'Clients escalated in delivery reviews and needing attention.',
         icon: kpiIcons.escalate,
         accent: 'from-destructive/40 via-destructive to-destructive/40',
       },
       {
-        id: 'released-total',
-        label: 'Total Released Employees',
-        value: summary?.totalReleasedCandidates ?? 0,
+        id: 'inactive-total',
+        label: 'Total Inactive Employees',
+        value: summary?.totalInactiveCandidates ?? 0,
+        info: 'Employees who have left the organization (status Inactive).',
         icon: kpiIcons.released,
       },
     ],
@@ -375,6 +382,7 @@ export default function DashboardPage() {
         id: 'total-invoiced',
         label: 'Total Invoiced',
         value: summary?.totalInvoiced ?? 0,
+        info: 'Sum of approved, sent, and paid invoice amounts in scope.',
         formatValue: formatInr,
         icon: kpiIcons.invoice,
       },
@@ -382,6 +390,7 @@ export default function DashboardPage() {
         id: 'draft-invoiced',
         label: 'Draft Invoiced',
         value: summary?.draftInvoiced ?? 0,
+        info: 'Amount on draft invoices not yet approved.',
         formatValue: formatInr,
         icon: kpiIcons.invoice,
       },
@@ -389,6 +398,7 @@ export default function DashboardPage() {
         id: 'outstanding',
         label: 'Outstanding (Sent)',
         value: summary?.outstandingAmount ?? 0,
+        info: 'Amount on invoices that were sent but not yet paid.',
         formatValue: formatInr,
         icon: kpiIcons.money,
       },
@@ -396,6 +406,7 @@ export default function DashboardPage() {
         id: 'paid',
         label: 'Paid',
         value: summary?.paidAmount ?? 0,
+        info: 'Total amount marked paid on invoices.',
         formatValue: formatInr,
         icon: kpiIcons.money,
         accent: 'from-success/40 via-success to-success/40',
@@ -404,18 +415,21 @@ export default function DashboardPage() {
         id: 'rejected-inv',
         label: 'Rejected',
         value: summary?.rejectedInvoices ?? 0,
+        info: 'Count of invoices rejected during review.',
         icon: kpiIcons.risk,
       },
       {
         id: 'draft-inv',
         label: 'Draft Invoices',
         value: summary?.draftInvoices ?? 0,
+        info: 'Count of invoices still in draft (pending review).',
         icon: kpiIcons.invoice,
       },
       {
         id: 'overdue-inv',
         label: 'Overdue Invoices',
         value: summary?.overdueInvoices ?? 0,
+        info: 'Sent invoices past their expected payment window.',
         icon: kpiIcons.escalate,
         accent: 'from-destructive/40 via-destructive to-destructive/40',
       },
@@ -429,6 +443,7 @@ export default function DashboardPage() {
         id: 'missing-ts',
         label: 'Missing Timesheets',
         value: summary?.missingTimesheetsCount ?? 0,
+        info: 'Billable employees with due timesheet months still not filled.',
         icon: kpiIcons.invoice,
         accent: 'from-destructive/40 via-destructive to-destructive/40',
       },
@@ -436,12 +451,14 @@ export default function DashboardPage() {
         id: 'pending-ts',
         label: 'Pending Timesheet Approvals',
         value: summary?.pendingTimesheetApprovals ?? 0,
+        info: 'Submitted timesheets waiting for Account Owner / Admin approval.',
         icon: kpiIcons.invoice,
       },
       {
         id: 'approved-ts',
         label: 'Approved Timesheets',
         value: summary?.approvedTimesheetsCount ?? 0,
+        info: 'Timesheets approved in the current filter scope.',
         icon: kpiIcons.track,
         accent: 'from-success/40 via-success to-success/40',
       },
@@ -449,12 +466,14 @@ export default function DashboardPage() {
         id: 'pending-leave',
         label: 'Pending Leave Approvals',
         value: summary?.pendingLeaveApprovals ?? 0,
+        info: 'Leave requests waiting for Account Owner / Admin approval.',
         icon: kpiIcons.pending,
       },
       {
         id: 'on-leave',
         label: 'On Leave Today',
         value: summary?.onLeaveToday ?? 0,
+        info: 'Active employees with approved leave covering today’s date.',
         hint: formatTodayHint(),
         icon: kpiIcons.leave,
         accent: 'from-sky-400/40 via-sky-500 to-sky-400/40',
@@ -464,6 +483,7 @@ export default function DashboardPage() {
         label: 'Avg Utilization %',
         value:
           summary?.avgUtilizationPct != null ? summary.avgUtilizationPct : '—',
+        info: 'Average utilization from delivery reviews in scope.',
         formatValue: (n: number) => formatPct(n),
         icon: kpiIcons.utilization,
       },
@@ -472,6 +492,7 @@ export default function DashboardPage() {
         label: 'Avg Payment TAT (Days)',
         value:
           summary?.avgPaymentTatDays != null ? summary.avgPaymentTatDays : '—',
+        info: 'Average days from invoice sent to paid.',
         formatValue: (n: number) => `${n}d`,
         icon: kpiIcons.tat,
       },
@@ -485,6 +506,7 @@ export default function DashboardPage() {
         id: 'feedback',
         label: 'Good Client Feedback',
         value: summary?.goodClientFeedback ?? 0,
+        info: 'Delivery reviews with Good client feedback in the selected period.',
         icon: kpiIcons.feedback,
         accent: 'from-success/40 via-success to-success/40',
       },
@@ -492,11 +514,16 @@ export default function DashboardPage() {
     [summary],
   );
 
-  function handleKpiClick(id: string, label: string, teamCode?: string) {
+  function handleKpiClick(
+    id: string,
+    label: string,
+    options?: { teamCode?: string; info?: string },
+  ) {
     setSelectedKpi({
       id: id as DashboardKpiId,
       label,
-      ...(teamCode ? { team: teamCode } : {}),
+      ...(options?.info ? { info: options.info } : {}),
+      ...(options?.teamCode ? { team: options.teamCode } : {}),
     });
   }
 
@@ -521,33 +548,6 @@ export default function DashboardPage() {
     team,
     selectedKpi?.team,
   ]);
-
-  async function handleKpiDownload(
-    id: string,
-    _label: string,
-    teamCode?: string,
-  ) {
-    if (downloadingKpiId) return;
-    setDownloadError(null);
-    const downloadKey = teamCode ? `${id}:${teamCode}` : id;
-    setDownloadingKpiId(downloadKey);
-    try {
-      const detailParams: Record<string, string> = { ...params };
-      if (teamCode) detailParams.team = teamCode;
-      const detail = await dashboardApi.kpiDetail({
-        kpi: id as DashboardKpiId,
-        ...detailParams,
-      });
-      exportDashboardKpiDetail(
-        detail,
-        `cdt-${id}${teamCode ? `-${teamCode}` : ''}`,
-      );
-    } catch (err) {
-      setDownloadError(apiErrorMessage(err, 'Could not download KPI Excel'));
-    } finally {
-      setDownloadingKpiId(null);
-    }
-  }
 
   function resetFilters() {
     setClientId('');
@@ -574,6 +574,7 @@ export default function DashboardPage() {
         teamCode: t.code,
         label: t.label,
         value: t.activeCount,
+        info: `Active employees on the ${t.label} team (Non-billable and Bench with this team).`,
         hint: `Non-billable ${t.nonBillableCount} · Bench ${t.benchCount}`,
         icon: kpiIcons.team,
       })),
@@ -693,12 +694,6 @@ export default function DashboardPage() {
           {apiErrorMessage(summaryQuery.error, 'Could not load dashboard')}
         </Alert>
       )}
-      {downloadError && (
-        <Alert tone="error" className="mb-6">
-          {downloadError}
-        </Alert>
-      )}
-
       {isLoading ? (
         <>
           <DashboardSkeletonGrid />
@@ -719,9 +714,9 @@ export default function DashboardPage() {
               <DashboardBlockLabel>KPI cards</DashboardBlockLabel>
               <DashboardKpiGrid
                 items={candidateKpis}
-                onItemClick={handleKpiClick}
-                onItemDownload={handleKpiDownload}
-                downloadingId={downloadingKpiId}
+                onItemClick={(id, label, item) =>
+                  handleKpiClick(id, label, { info: item.info })
+                }
               />
             </div>
             <div>
@@ -759,30 +754,23 @@ export default function DashboardPage() {
               <div>
                 <DashboardBlockLabel>KPI cards</DashboardBlockLabel>
                 <DashboardKpiGrid
-                  items={teamKpis.map(({ id, label, value, hint, icon }) => ({
-                    id,
-                    label,
-                    value,
-                    hint,
-                    icon,
-                  }))}
+                  items={teamKpis.map(
+                    ({ id, label, value, info, hint, icon }) => ({
+                      id,
+                      label,
+                      value,
+                      info,
+                      hint,
+                      icon,
+                    }),
+                  )}
                   onItemClick={(id, label) => {
                     const item = teamKpis.find((t) => t.id === id);
-                    handleKpiClick(
-                      item?.kpiId ?? 'team-headcount',
-                      label,
-                      item?.teamCode,
-                    );
+                    handleKpiClick(item?.kpiId ?? 'team-headcount', label, {
+                      teamCode: item?.teamCode,
+                      info: item?.info,
+                    });
                   }}
-                  onItemDownload={(id, label) => {
-                    const item = teamKpis.find((t) => t.id === id);
-                    void handleKpiDownload(
-                      item?.kpiId ?? 'team-headcount',
-                      label,
-                      item?.teamCode,
-                    );
-                  }}
-                  downloadingId={downloadingKpiId}
                 />
               </div>
             )}
@@ -796,9 +784,9 @@ export default function DashboardPage() {
               <DashboardBlockLabel>KPI cards</DashboardBlockLabel>
               <DashboardKpiGrid
                 items={operationsKpis}
-                onItemClick={handleKpiClick}
-                onItemDownload={handleKpiDownload}
-                downloadingId={downloadingKpiId}
+                onItemClick={(id, label, item) =>
+                  handleKpiClick(id, label, { info: item.info })
+                }
               />
             </div>
             <div>
@@ -851,9 +839,9 @@ export default function DashboardPage() {
               <DashboardBlockLabel>KPI cards</DashboardBlockLabel>
               <DashboardKpiGrid
                 items={invoiceKpis}
-                onItemClick={handleKpiClick}
-                onItemDownload={handleKpiDownload}
-                downloadingId={downloadingKpiId}
+                onItemClick={(id, label, item) =>
+                  handleKpiClick(id, label, { info: item.info })
+                }
               />
             </div>
             <div>
@@ -885,9 +873,9 @@ export default function DashboardPage() {
               <DashboardBlockLabel>KPI cards</DashboardBlockLabel>
               <DashboardKpiGrid
                 items={feedbackKpis}
-                onItemClick={handleKpiClick}
-                onItemDownload={handleKpiDownload}
-                downloadingId={downloadingKpiId}
+                onItemClick={(id, label, item) =>
+                  handleKpiClick(id, label, { info: item.info })
+                }
               />
             </div>
           </DashboardSection>
@@ -903,6 +891,7 @@ export default function DashboardPage() {
         open={selectedKpi != null}
         kpiId={selectedKpi?.id ?? null}
         title={selectedKpi?.label ?? ''}
+        description={selectedKpi?.info}
         params={kpiDetailParams}
         onClose={() => setSelectedKpi(null)}
       />

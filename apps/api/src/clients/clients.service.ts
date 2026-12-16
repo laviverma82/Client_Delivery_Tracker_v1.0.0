@@ -337,11 +337,28 @@ export class ClientsService {
               },
             });
 
+      let deliveryOwnerUserIds = dto.deliveryOwnerUserIds;
+      let accountOwnerUserIds = dto.accountOwnerUserIds;
+      const isAdmin = user.role === Role.ADMIN || user.role === 'ADMIN';
+      if (!isAdmin && !wantsOwners) {
+        if (
+          user.role === Role.ACCOUNT_OWNER ||
+          user.role === 'ACCOUNT_OWNER'
+        ) {
+          accountOwnerUserIds = [user.id];
+        } else if (
+          user.role === Role.DELIVERY_OWNER ||
+          user.role === 'DELIVERY_OWNER'
+        ) {
+          deliveryOwnerUserIds = [user.id];
+        }
+      }
+
       await this.replaceOwnerships(
         organizationId,
         client.id,
-        dto.deliveryOwnerUserIds,
-        dto.accountOwnerUserIds,
+        deliveryOwnerUserIds,
+        accountOwnerUserIds,
       );
 
       const full = await this.prisma.client.findFirstOrThrow({

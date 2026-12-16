@@ -17,7 +17,7 @@ Shipped screens: Dashboard, Employees, Leave, Timesheets, Delivery Reviews, Appr
 | Term | Meaning |
 |------|---------|
 | Employee | Person tracked in CDT (billable, non-billable, or bench) |
-| Active / Released | Currently engaged vs rolled off (history kept) |
+| Active / Inactive | Currently engaged vs left the organization (history kept) |
 | Attendance % | Days Worked ÷ Working Days |
 | Engagement Health | On Track / At Risk / Escalated |
 | Cost center | BrickRed or Agyom filter in the header |
@@ -97,7 +97,7 @@ Open employee → Release → contract end / reason → confirm. They leave Acti
 
 ## 6. Delivery reviews
 
-Delivery Reviews → upsert for billable employee + month → utilization, client feedback, engagement health. Escalated requires notes.
+Delivery Reviews → upsert for client + month → client utilization, feedback, engagement health. Optional employee escalations/appreciations. Escalated/At Risk requires overall notes.
 
 ---
 

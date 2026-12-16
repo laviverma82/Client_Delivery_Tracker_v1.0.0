@@ -14,7 +14,7 @@ const tones: Record<string, string> = {
 
   DELIVERY: 'bg-muted text-muted-foreground border-border',
 
-  RELEASED: 'bg-muted text-muted-foreground border-border',
+  INACTIVE: 'bg-muted text-muted-foreground border-border',
 
   DRAFT: 'bg-muted text-muted-foreground border-border',
 
@@ -40,7 +40,7 @@ const dots: Record<string, string> = {
 
   BENCH: 'bg-warning',
 
-  RELEASED: 'bg-muted-foreground',
+  INACTIVE: 'bg-muted-foreground',
 
   DRAFT: 'bg-muted-foreground',
 
@@ -92,7 +92,8 @@ export default function StatusPill({
 
       />
 
-      {label ?? status.replaceAll('_', ' ')}
+      {label ??
+        (status === 'INACTIVE' ? 'Inactive' : status.replaceAll('_', ' '))}
 
     </span>
 

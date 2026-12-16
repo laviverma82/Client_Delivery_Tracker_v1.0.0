@@ -159,6 +159,8 @@ function optionalFields(form: typeof emptyForm) {
     ...shared,
     roleTitle: form.roleTitle || undefined,
     clientId: form.clientId,
+    team: form.team || null,
+    supportFunction: form.team ? form.supportFunction || null : null,
     projectAccount: form.projectAccount || undefined,
     accountManagerUserId: form.accountManagerUserId || null,
     deliveryOwnerUserId: form.deliveryOwnerUserId || null,
@@ -344,8 +346,7 @@ export default function CandidatesPage() {
   const accountOwnersForClient = selectedClient?.accountOwners ?? [];
   const deliveryOwnersForClient = selectedClient?.deliveryOwners ?? [];
 
-  const showTeamFilters =
-    category === 'NON_BILLABLE' || category === 'BENCH';
+  const showTeamFilters = true;
 
   const listQuery = useQuery({
     queryKey: [
@@ -466,9 +467,10 @@ export default function CandidatesPage() {
         next === 'BILLABLE' ? prev.accountManagerUserId : '',
       deliveryOwnerUserId:
         next === 'BILLABLE' ? prev.deliveryOwnerUserId : '',
-      team: next === 'BILLABLE' ? '' : prev.team,
+      // Keep team/support across categories (Billable may be on Leadership etc.).
+      team: prev.team,
       roleTitle: next === 'BILLABLE' ? prev.roleTitle : '',
-      supportFunction: next === 'BILLABLE' ? '' : prev.supportFunction,
+      supportFunction: prev.supportFunction,
       benchStartDate:
         next === 'BENCH' ? prev.benchStartDate || todayIso() : '',
       interviewsScheduledCount:
@@ -567,7 +569,7 @@ export default function CandidatesPage() {
           >
             <option value="">All statuses</option>
             <option value="ACTIVE">Active</option>
-            <option value="RELEASED">Released</option>
+            <option value="INACTIVE">Inactive</option>
           </select>
         </div>
         {(category === '' || category === 'BILLABLE') && (
@@ -1046,33 +1048,31 @@ export default function CandidatesPage() {
               />
             )}
 
-            {form.category !== 'BILLABLE' && (
-              <Select
-                id="cand-team"
-                label={form.category === 'NON_BILLABLE' ? 'Team *' : 'Team'}
-                required={form.category === 'NON_BILLABLE'}
-                value={form.team}
-                onChange={(e) => {
-                  const team = e.target.value as '' | EmployeeTeam;
-                  setForm({
-                    ...form,
-                    team,
-                    supportFunction: team ? form.supportFunction : '',
-                  });
-                }}
-              >
-                <option value="">
-                  {form.category === 'NON_BILLABLE' ? 'Select team' : NA}
+            <Select
+              id="cand-team"
+              label={form.category === 'NON_BILLABLE' ? 'Team *' : 'Team'}
+              required={form.category === 'NON_BILLABLE'}
+              value={form.team}
+              onChange={(e) => {
+                const team = e.target.value as '' | EmployeeTeam;
+                setForm({
+                  ...form,
+                  team,
+                  supportFunction: team ? form.supportFunction : '',
+                });
+              }}
+            >
+              <option value="">
+                {form.category === 'NON_BILLABLE' ? 'Select team' : NA}
+              </option>
+              {teamOptions.map((team) => (
+                <option key={team.value} value={team.value}>
+                  {team.label}
                 </option>
-                {teamOptions.map((team) => (
-                  <option key={team.value} value={team.value}>
-                    {team.label}
-                  </option>
-                ))}
-              </Select>
-            )}
+              ))}
+            </Select>
 
-            {form.category !== 'BILLABLE' && form.team && (
+            {form.team ? (
               <Select
                 id="cand-support"
                 label={form.team === 'SUPPORT' ? 'Role *' : 'Role'}
@@ -1089,7 +1089,7 @@ export default function CandidatesPage() {
                   </option>
                 ))}
               </Select>
-            )}
+            ) : null}
 
             {form.category === 'BENCH' && (
               <>
@@ -1300,8 +1300,13 @@ export default function CandidatesPage() {
 
             <Input
               id="cand-start"
-              label={form.category === 'BILLABLE' ? 'Client start date' : 'Joined on'}
+              label={
+                form.category === 'BILLABLE'
+                  ? 'Client start date *'
+                  : 'Joined on'
+              }
               type="date"
+              required={form.category === 'BILLABLE'}
               value={form.joinedOn}
               onChange={(e) => setForm({ ...form, joinedOn: e.target.value })}
             />
@@ -1309,8 +1314,9 @@ export default function CandidatesPage() {
             {form.category === 'BILLABLE' && (
             <Input
               id="cand-end"
-              label="Contract end date"
+              label="Contract end date *"
               type="date"
+              required
               value={form.contractEndDate}
               onChange={(e) =>
                 setForm({ ...form, contractEndDate: e.target.value })

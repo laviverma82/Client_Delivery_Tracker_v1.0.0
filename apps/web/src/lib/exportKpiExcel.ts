@@ -12,7 +12,7 @@ const MISSING_TS_CANDIDATE_COLUMNS: DashboardKpiDetailColumn[] = [
   { key: 'client', label: 'Client' },
   { key: 'role', label: 'Role' },
   { key: 'status', label: 'Status' },
-  { key: 'releasedAt', label: 'Released / end' },
+  { key: 'releasedAt', label: 'Inactive / end' },
 ];
 
 function sanitizeFilenamePart(value: string): string {

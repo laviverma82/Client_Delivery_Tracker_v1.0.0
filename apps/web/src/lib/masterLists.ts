@@ -52,7 +52,7 @@ export const TIMESHEET_APPROVAL_OPTIONS = [
 export const EMPLOYMENT_STATUS_OPTIONS = [
   { code: 'ACTIVE', label: 'Active' },
   { code: 'ON_LEAVE', label: 'On Leave' },
-  { code: 'RELEASED', label: 'Released' },
+  { code: 'INACTIVE', label: 'Inactive' },
   { code: 'BACKUP_BENCH', label: 'Backup/Bench' },
 ] as const;
 

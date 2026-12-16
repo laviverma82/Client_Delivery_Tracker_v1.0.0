@@ -116,26 +116,28 @@ export default function BrandLogo({
       <img
         src={src}
         alt={org.name}
-        className={`object-contain ${markClassName || 'h-9 w-9'}`}
+        className={`bg-transparent object-contain ${markClassName || 'h-11 w-11'}`}
         onError={() => setFailed(true)}
       />
     );
   }
 
   return (
-    <div className={`flex min-w-0 flex-col ${className}`}>
+    <div
+      className={`flex min-w-0 flex-col items-center text-center ${className}`}
+    >
       <img
         src={src}
         alt={org.name}
         className={
           imgClassName ||
-          'h-10 w-auto max-w-[13.75rem] rounded-md object-contain object-left sm:h-11'
+          'mx-auto h-14 w-14 bg-transparent object-contain sm:h-16 sm:w-16'
         }
         onError={() => setFailed(true)}
       />
       {showTagline && (
         <p
-          className={`mt-1 text-[0.625rem] font-medium uppercase tracking-[0.16em] ${
+          className={`mt-2 text-[0.625rem] font-medium uppercase tracking-[0.16em] ${
             onDark ? 'text-white/55' : 'text-muted-foreground'
           }`}
         >

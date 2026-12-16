@@ -28,7 +28,7 @@ pnpm dev
 
 Default admin (from seed / `.env`): `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
 
-Demo users (same password): `dm@brickred.local`, `am@brickred.local`.
+Demo users (same password): `dm@brickred.local`, `am@brickred.local`, `finance@brickred.local`.
 
 Single organization tenant (`brickred`) with **cost centers** `BRICKRED` / `AGYOM` for filtering clients and employees in the signed-in shell.
 
@@ -51,11 +51,12 @@ Do not run `pnpm db:seed` afterward unless you want the Acme/Globex demo portfol
 
 | Role | Typical access |
 |------|----------------|
-| `ADMIN` | Everything (users, lookups, audit, import) |
-| `DELIVERY_OWNER` | Employees, clients, timesheet entry, delivery reviews, generate invoices |
-| `ACCOUNT_OWNER` | Leave/timesheet **approvals**, invoice review lifecycle, dashboard |
+| `ADMIN` | Everything (users, lookups, audit, import) + Finance oversight |
+| `DELIVERY_OWNER` | Employees, clients (create/edit), timesheet entry, delivery reviews, generate invoices |
+| `ACCOUNT_OWNER` | Leave/timesheet **approvals**, invoice review lifecycle, clients (create/edit; Admin-only delete), dashboard |
+| `FINANCE_OWNER` | Org finance only: employee CTC and client finance master (Finance-only shell) |
 
-Demo: `dm@brickred.local` (Delivery Owner), `am@brickred.local` (Account Owner).
+Demo: `dm@brickred.local` (Delivery Owner), `am@brickred.local` (Account Owner), `finance@brickred.local` (Finance Owner).
 
 ## Docs
 

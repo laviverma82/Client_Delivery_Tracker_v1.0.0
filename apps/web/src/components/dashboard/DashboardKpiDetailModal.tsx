@@ -22,7 +22,7 @@ const CANDIDATE_COLUMNS: DashboardKpiDetailColumn[] = [
   { key: 'client', label: 'Client' },
   { key: 'role', label: 'Role' },
   { key: 'status', label: 'Status' },
-  { key: 'releasedAt', label: 'Released / end' },
+  { key: 'releasedAt', label: 'Inactive / end' },
 ];
 
 const MONTH_LABELS = [
@@ -52,8 +52,9 @@ function entityHref(row: DashboardKpiDetailRow) {
   if (!row.entityType || !row.entityId) return null;
   switch (row.entityType) {
     case 'candidate':
-    case 'review':
       return `/employees/${row.entityId}`;
+    case 'review':
+      return `/delivery-reviews?reviewId=${row.entityId}`;
     case 'invoice':
       return '/invoices';
     case 'leave':
@@ -87,12 +88,14 @@ function toBulkCandidates(rows: DashboardKpiDetailRow[]): BulkFillCandidate[] {
 export default function DashboardKpiDetailModal({
   kpiId,
   title,
+  description,
   params,
   open,
   onClose,
 }: {
   kpiId: DashboardKpiId | null;
   title: string;
+  description?: string;
   params: Record<string, string>;
   open: boolean;
   onClose: () => void;
@@ -195,6 +198,11 @@ export default function DashboardKpiDetailModal({
   return (
     <>
       <Dialog open={open} title={display.title} onClose={handleClose} size="xl">
+        {description ? (
+          <p className="mb-4 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5 text-sm leading-relaxed text-muted-foreground">
+            {description}
+          </p>
+        ) : null}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             {isMissingTs && detailMonth ? (

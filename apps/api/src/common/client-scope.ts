@@ -9,14 +9,19 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from './decorators/current-user.decorator';
 
 /**
- * null = ADMIN (unscoped / all clients in org).
+ * null = ADMIN / FINANCE_OWNER (unscoped / all clients in org).
  * string[] = owned client IDs for Delivery/Account Owner (may be empty).
  */
 export async function resolveOwnedClientIds(
   prisma: PrismaService,
   user: Pick<AuthUser, 'id' | 'role' | 'organizationId'>,
 ): Promise<string[] | null> {
-  if (user.role === Role.ADMIN || user.role === 'ADMIN') {
+  if (
+    user.role === Role.ADMIN ||
+    user.role === 'ADMIN' ||
+    user.role === Role.FINANCE_OWNER ||
+    user.role === 'FINANCE_OWNER'
+  ) {
     return null;
   }
   const rows = await prisma.clientOwnership.findMany({

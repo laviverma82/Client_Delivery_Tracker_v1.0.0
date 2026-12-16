@@ -25,6 +25,7 @@ const ROLES = [
   { value: 'ADMIN', label: 'Admin' },
   { value: 'DELIVERY_OWNER', label: 'Delivery Owner' },
   { value: 'ACCOUNT_OWNER', label: 'Account Owner' },
+  { value: 'FINANCE_OWNER', label: 'Finance Owner' },
 ] as const;
 
 const emptyForm = {
@@ -221,7 +222,7 @@ export default function SettingsUsersPage() {
                     </td>
                     <td className={tdClass}>
                       <StatusPill
-                        status={u.isActive === false ? 'RELEASED' : 'ACTIVE'}
+                        status={u.isActive === false ? 'INACTIVE' : 'ACTIVE'}
                       />
                     </td>
                     <td className={tdClass}>

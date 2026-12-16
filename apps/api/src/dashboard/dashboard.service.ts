@@ -22,6 +22,7 @@ import {
   withTeamFilter,
 } from '../common/client-scope';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { CandidatesService } from '../candidates/candidates.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { fetchKpiDetail } from './kpi-detail';
 import { fetchDashboardCharts } from './dashboard-charts';
@@ -34,7 +35,10 @@ const INVOICED_STATUSES: InvoiceStatus[] = [
 
 @Injectable()
 export class DashboardService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly candidates: CandidatesService,
+  ) {}
 
   private resolveMonth(month?: string): string {
     if (month) {
@@ -105,6 +109,9 @@ export class DashboardService {
     costCenter?: string;
     team?: string;
   }) {
+    await this.candidates.reconcileExpiredPlacements(
+      params.user.organizationId,
+    );
     const month = this.parseMonthFilter(params.month);
     const currentMonth = this.resolveMonth();
     const { periodStart, periodEnd } = periodFromYearMonth(currentMonth);
@@ -170,7 +177,7 @@ export class DashboardService {
     const [
       activeCandidates,
       totalCandidates,
-      totalReleasedCandidates,
+      totalInactiveCandidates,
       onLeaveToday,
       pendingLeaveApprovals,
       pendingTimesheetApprovals,
@@ -192,7 +199,7 @@ export class DashboardService {
       this.prisma.candidate.count({ where: activeWhere }),
       this.prisma.candidate.count({ where: employeeScope }),
       this.prisma.candidate.count({
-        where: { ...employeeScope, status: CandidateStatus.RELEASED },
+        where: { ...employeeScope, status: CandidateStatus.INACTIVE },
       }),
       this.prisma.leave.count({
         where: {
@@ -227,13 +234,17 @@ export class DashboardService {
           deletedAt: null,
           ...monthScope,
           ...(params.health ? { engagementHealth: params.health } : {}),
-          candidate: billableCandidate,
+          client: {
+            deletedAt: null,
+            ...(clientFilter ? { id: clientFilter } : {}),
+            ...(cc ? { costCenter: cc } : {}),
+          },
         },
         select: {
           engagementHealth: true,
           clientFeedback: true,
           utilizationPct: true,
-          candidateId: true,
+          clientId: true,
         },
       }),
       this.prisma.timesheet.findMany({
@@ -434,7 +445,7 @@ export class DashboardService {
         deletedAt: null,
         candidate: {
           ...billableCandidate,
-          status: { in: [CandidateStatus.ACTIVE, CandidateStatus.RELEASED] },
+          status: { in: [CandidateStatus.ACTIVE, CandidateStatus.INACTIVE] },
         },
       },
       select: { candidateId: true, yearMonth: true },
@@ -450,7 +461,7 @@ export class DashboardService {
     const timesheetEligible = await this.prisma.candidate.findMany({
       where: {
         ...billableCandidate,
-        status: { in: [CandidateStatus.ACTIVE, CandidateStatus.RELEASED] },
+        status: { in: [CandidateStatus.ACTIVE, CandidateStatus.INACTIVE] },
       },
       select: {
         id: true,
@@ -461,7 +472,7 @@ export class DashboardService {
       },
     });
     // Count people with any overdue (due-but-missing) timesheet month.
-    // ACTIVE: due through previous month only. RELEASED: include release month.
+    // ACTIVE: due through previous month only. INACTIVE: include inactive month.
     const missingTimesheetsCount = timesheetEligible.filter(
       (c) =>
         missingDueTimesheetMonths(
@@ -494,7 +505,7 @@ export class DashboardService {
       onTrackEngagements: healthBreakdown.onTrack,
       atRiskEngagements: healthBreakdown.atRisk,
       escalations: healthBreakdown.escalated,
-      totalReleasedCandidates,
+      totalInactiveCandidates,
       totalInvoiced: toNumber(totalInvoicedAgg._sum.amount) ?? 0,
       draftInvoiced: toNumber(draftInvoicedAgg._sum.amount) ?? 0,
       paidAmount: toNumber(paidAgg._sum.amount) ?? 0,
@@ -509,10 +520,10 @@ export class DashboardService {
       avgUtilizationPct,
       avgPaymentTatDays,
       goodClientFeedback,
-      releasedInMonth: await this.prisma.candidate.count({
+      inactiveInMonth: await this.prisma.candidate.count({
         where: {
           ...employeeScope,
-          status: CandidateStatus.RELEASED,
+          status: CandidateStatus.INACTIVE,
           releasedAt: { gte: periodStart, lte: periodEnd },
         },
       }),
@@ -596,7 +607,7 @@ export class DashboardService {
       onTrackEngagements: 0,
       atRiskEngagements: 0,
       escalations: 0,
-      totalReleasedCandidates: 0,
+      totalInactiveCandidates: 0,
       totalInvoiced: 0,
       draftInvoiced: 0,
       paidAmount: 0,
@@ -611,7 +622,7 @@ export class DashboardService {
       avgUtilizationPct: null,
       avgPaymentTatDays: null,
       goodClientFeedback: 0,
-      releasedInMonth: 0,
+      inactiveInMonth: 0,
       healthBreakdown: { onTrack: 0, atRisk: 0, escalated: 0 },
       missingTimesheetsCount: 0,
       healthChart: [
@@ -661,23 +672,26 @@ export class DashboardService {
     const clientFilter = withClientIdScope(ownedClientIds);
     const cc = withCostCenterFilter(params?.costCenter);
 
-    const activeCandidates = await this.prisma.candidate.findMany({
+    const clientsWithBillable = await this.prisma.client.findMany({
       where: {
         organizationId: user.organizationId,
         deletedAt: null,
-        status: CandidateStatus.ACTIVE,
-        category: EmployeeCategory.BILLABLE,
-        ...(clientFilter ? { clientId: clientFilter } : {}),
+        ...(clientFilter ? { id: clientFilter } : {}),
         ...(cc ? { costCenter: cc } : {}),
+        candidates: {
+          some: {
+            deletedAt: null,
+            status: CandidateStatus.ACTIVE,
+            category: EmployeeCategory.BILLABLE,
+          },
+        },
       },
       select: {
         id: true,
-        publicId: true,
-        fullName: true,
-        clientId: true,
-        client: { select: { id: true, name: true } },
+        name: true,
+        code: true,
       },
-      orderBy: { fullName: 'asc' },
+      orderBy: { name: 'asc' },
     });
 
     const reviews = await this.prisma.deliveryReview.findMany({
@@ -685,18 +699,16 @@ export class DashboardService {
         organizationId: user.organizationId,
         deletedAt: null,
         yearMonth: { in: [yearMonth, prev] },
-        candidateId: { in: activeCandidates.map((c) => c.id) },
+        clientId: { in: clientsWithBillable.map((c) => c.id) },
       },
-      select: { candidateId: true, yearMonth: true },
+      select: { clientId: true, yearMonth: true },
     });
 
     const reviewed = new Set(
-      reviews
-        .filter((r) => r.yearMonth === yearMonth || r.yearMonth === prev)
-        .map((r) => `${r.candidateId}:${r.yearMonth}`),
+      reviews.map((r) => `${r.clientId}:${r.yearMonth}`),
     );
 
-    const items = activeCandidates.filter((c) => {
+    const items = clientsWithBillable.filter((c) => {
       const hasMonth = reviewed.has(`${c.id}:${yearMonth}`);
       const hasPrev = reviewed.has(`${c.id}:${prev}`);
       return !hasMonth && !hasPrev;

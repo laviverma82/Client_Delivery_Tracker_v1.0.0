@@ -150,7 +150,11 @@ export async function fetchDashboardCharts(
           engagementHealth: params.health ?? {
             in: [EngagementHealth.AT_RISK, EngagementHealth.ESCALATED],
           },
-          candidate: billableCandidate,
+          client: {
+            deletedAt: null,
+            ...(clientFilter ? { id: clientFilter } : {}),
+            ...(cc ? { costCenter: cc } : {}),
+          },
         };
 
   const [
@@ -191,12 +195,8 @@ export async function fetchDashboardCharts(
       where: atRiskReviewWhere,
       select: {
         engagementHealth: true,
-        candidate: {
-          select: {
-            clientId: true,
-            client: { select: { id: true, name: true } },
-          },
-        },
+        clientId: true,
+        client: { select: { id: true, name: true } },
       },
     }),
     prisma.invoice.groupBy({
@@ -332,7 +332,7 @@ export async function fetchDashboardCharts(
     { name: string; atRiskCount: number; escalatedCount: number }
   >();
   for (const review of reviewsInMonth) {
-    const client = review.candidate.client;
+    const client = review.client;
     if (!client) continue;
     const entry = atRiskMap.get(client.id) ?? {
       name: client.name,

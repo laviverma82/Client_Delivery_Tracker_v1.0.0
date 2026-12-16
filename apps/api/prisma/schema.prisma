@@ -11,6 +11,7 @@ enum Role {
   ADMIN
   DELIVERY_OWNER
   ACCOUNT_OWNER
+  FINANCE_OWNER
 }
 
 enum ClientOwnershipRole {
@@ -20,7 +21,7 @@ enum ClientOwnershipRole {
 
 enum CandidateStatus {
   ACTIVE
-  RELEASED
+  INACTIVE
 }
 
 enum LeaveStatus {
@@ -60,6 +61,11 @@ enum EngagementHealth {
   ESCALATED
 }
 
+enum DeliveryReviewNoteType {
+  ESCALATION
+  APPRECIATION
+}
+
 enum EmployeeCategory {
   BILLABLE
   NON_BILLABLE
@@ -79,17 +85,19 @@ model Organization {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  users            User[]
-  clients          Client[]
-  candidates       Candidate[]
-  leaves           Leave[]
-  timesheets       Timesheet[]
-  invoices         Invoice[]
-  deliveryReviews  DeliveryReview[]
-  auditLogs        AuditLog[]
-  idSequences      IdSequence[]
-  clientOwnerships ClientOwnership[]
-  benchFeedback    CandidateBenchFeedback[]
+  users                 User[]
+  clients               Client[]
+  candidates            Candidate[]
+  leaves                Leave[]
+  timesheets            Timesheet[]
+  invoices              Invoice[]
+  deliveryReviews       DeliveryReview[]
+  auditLogs             AuditLog[]
+  idSequences           IdSequence[]
+  clientOwnerships      ClientOwnership[]
+  benchFeedback         CandidateBenchFeedback[]
+  employeeCostProfiles  EmployeeCostProfile[]
+  clientFinanceProfiles ClientFinanceProfile[]
 
   @@map("organizations")
 }
@@ -121,6 +129,8 @@ model User {
   invoicesReviewed   Invoice[]        @relation("InvoiceReviewer")
   clientOwnerships   ClientOwnership[]
   benchFeedback      CandidateBenchFeedback[] @relation("BenchFeedbackAuthor")
+  employeeCostUpdates EmployeeCostProfile[] @relation("EmployeeCostUpdater")
+  clientFinanceUpdates ClientFinanceProfile[] @relation("ClientFinanceUpdater")
 
   @@unique([organizationId, email])
   @@index([organizationId])
@@ -153,9 +163,11 @@ model Client {
   updatedAt      DateTime  @updatedAt @map("updated_at")
   deletedAt      DateTime? @map("deleted_at")
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  candidates   Candidate[]
-  ownerships   ClientOwnership[]
+  organization    Organization     @relation(fields: [organizationId], references: [id])
+  candidates      Candidate[]
+  ownerships      ClientOwnership[]
+  deliveryReviews DeliveryReview[]
+  financeProfile  ClientFinanceProfile?
 
   @@unique([organizationId, nameNormalized])
   @@unique([organizationId, code])
@@ -181,6 +193,50 @@ model ClientOwnership {
   @@index([organizationId, userId])
   @@index([clientId, ownershipRole])
   @@map("client_ownerships")
+}
+
+model EmployeeCostProfile {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  candidateId    String   @unique @map("candidate_id") @db.Uuid
+  /// Employee monthly salary
+  monthlySalary  Decimal  @default(0) @map("monthly_salary") @db.Decimal(14, 2)
+  /// Separate operating cost (defaults to 0; not derived from salary)
+  operatingCost  Decimal  @default(0) @map("operating_cost") @db.Decimal(14, 2)
+  currency       String   @default("INR")
+  effectiveFrom  DateTime @map("effective_from") @db.Date
+  notes          String?
+  updatedById    String?  @map("updated_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  candidate    Candidate    @relation(fields: [candidateId], references: [id])
+  updatedBy    User?        @relation("EmployeeCostUpdater", fields: [updatedById], references: [id])
+
+  @@index([organizationId])
+  @@index([organizationId, effectiveFrom])
+  @@map("employee_cost_profiles")
+}
+
+model ClientFinanceProfile {
+  id               String  @id @default(uuid()) @db.Uuid
+  organizationId   String  @map("organization_id") @db.Uuid
+  clientId         String  @unique @map("client_id") @db.Uuid
+  legalBillingName String? @map("legal_billing_name")
+  taxes            Decimal @default(0) @db.Decimal(14, 2)
+  otherExpenses    Decimal @default(0) @map("other_expenses") @db.Decimal(14, 2)
+  notes            String?
+  updatedById      String? @map("updated_by_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  client       Client       @relation(fields: [clientId], references: [id])
+  updatedBy    User?        @relation("ClientFinanceUpdater", fields: [updatedById], references: [id])
+
+  @@index([organizationId])
+  @@map("client_finance_profiles")
 }
 
 model Candidate {
@@ -229,11 +285,12 @@ model Candidate {
   accountManager User?                    @relation("CandidateAccountManager", fields: [accountManagerUserId], references: [id])
   deliveryOwner  User?                    @relation("CandidateDeliveryOwner", fields: [deliveryOwnerUserId], references: [id])
   salesOwner     User?                    @relation("CandidateSalesOwner", fields: [salesOwnerUserId], references: [id])
-  leaves         Leave[]
-  timesheets     Timesheet[]
-  reviews        DeliveryReview[]
-  invoices       Invoice[]
-  benchFeedback  CandidateBenchFeedback[]
+  leaves              Leave[]
+  timesheets          Timesheet[]
+  reviewEmployeeNotes DeliveryReviewEmployeeNote[]
+  invoices            Invoice[]
+  benchFeedback       CandidateBenchFeedback[]
+  costProfile         EmployeeCostProfile?
 
   @@unique([organizationId, publicId])
   @@index([organizationId])
@@ -380,8 +437,10 @@ model DeliveryReview {
   id               String           @id @default(uuid()) @db.Uuid
   organizationId   String           @map("organization_id") @db.Uuid
   publicId         String           @map("public_id")
-  candidateId      String           @map("candidate_id") @db.Uuid
+  clientId         String           @map("client_id") @db.Uuid
   yearMonth        String           @map("year_month")
+  periodStart      DateTime         @map("period_start") @db.Date
+  periodEnd        DateTime         @map("period_end") @db.Date
   reviewDate       DateTime         @map("review_date") @db.Date
   utilizationPct   Decimal?         @map("utilization_pct") @db.Decimal(5, 2)
   timesheetMissing Boolean          @default(false) @map("timesheet_missing")
@@ -393,15 +452,38 @@ model DeliveryReview {
   updatedAt        DateTime         @updatedAt @map("updated_at")
   deletedAt        DateTime?        @map("deleted_at")
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  candidate    Candidate    @relation(fields: [candidateId], references: [id])
-  reviewer     User         @relation("Reviewer", fields: [reviewerId], references: [id])
+  organization  Organization                 @relation(fields: [organizationId], references: [id])
+  client        Client                       @relation(fields: [clientId], references: [id])
+  reviewer      User                         @relation("Reviewer", fields: [reviewerId], references: [id])
+  employeeNotes DeliveryReviewEmployeeNote[]
 
   @@unique([organizationId, publicId])
-  @@unique([candidateId, yearMonth])
   @@index([organizationId])
   @@index([yearMonth, engagementHealth])
+  @@index([clientId])
+  @@index([clientId, periodStart])
   @@map("delivery_reviews")
+}
+
+model DeliveryReviewEmployeeNote {
+  id               String                 @id @default(uuid()) @db.Uuid
+  deliveryReviewId String                 @map("delivery_review_id") @db.Uuid
+  candidateId      String                 @map("candidate_id") @db.Uuid
+  noteType         DeliveryReviewNoteType @map("note_type")
+  notes            String
+  utilizationPct   Decimal?               @map("utilization_pct") @db.Decimal(5, 2)
+  imageMime        String?                @map("image_mime")
+  imageFileName    String?                @map("image_file_name")
+  imageBytes       Bytes?                 @map("image_bytes")
+  createdAt        DateTime               @default(now()) @map("created_at")
+  updatedAt        DateTime               @updatedAt @map("updated_at")
+
+  deliveryReview DeliveryReview @relation(fields: [deliveryReviewId], references: [id], onDelete: Cascade)
+  candidate      Candidate      @relation(fields: [candidateId], references: [id])
+
+  @@unique([deliveryReviewId, candidateId])
+  @@index([candidateId])
+  @@map("delivery_review_employee_notes")
 }
 
 model LookupType {

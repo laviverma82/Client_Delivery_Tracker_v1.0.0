@@ -35,7 +35,8 @@ MVP PostgreSQL indexes and `audit_logs` design.
 | timesheets | unique(candidate_id, year_month) WHERE deleted_at IS NULL | BR-14 |
 | timesheets | (approval_status) | Approvals |
 | delivery_reviews | unique(public_id) | BR-29 |
-| delivery_reviews | unique(candidate_id, year_month) WHERE deleted_at IS NULL | BR-15 |
+| delivery_reviews | unique(client_id, year_month) WHERE deleted_at IS NULL | BR-15 |
+| delivery_review_employee_notes | unique(delivery_review_id, candidate_id) | Employee callouts |
 | delivery_reviews | (engagement_health) / (health) | Risk filters |
 | users | unique(email) | Auth |
 | audit_logs | (entity_type, entity_id, created_at) | History |

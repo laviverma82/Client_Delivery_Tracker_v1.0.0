@@ -57,8 +57,15 @@ export default function InvoicesPage() {
   const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>('PENDING_REVIEW');
   const [error, setError] = useState<string | null>(null);
-  const canReview =
-    user?.role === 'ADMIN' || user?.role === 'ACCOUNT_OWNER';
+  const role = user?.role;
+  const canApproveDraft =
+    role === 'ADMIN' ||
+    role === 'ACCOUNT_OWNER' ||
+    role === 'DELIVERY_OWNER';
+  const canFinanceLifecycle =
+    role === 'ADMIN' ||
+    role === 'ACCOUNT_OWNER' ||
+    role === 'FINANCE_OWNER';
 
   const listQuery = useQuery({
     queryKey: ['invoices', tab, costCenterParam],
@@ -93,21 +100,30 @@ export default function InvoicesPage() {
   });
 
   const rows = listQuery.data?.items ?? [];
-  const showActions =
-    canReview &&
-    (tab === 'PENDING_REVIEW' || tab === 'APPROVED' || tab === 'SENT');
+  const showDraftActions = canApproveDraft && tab === 'PENDING_REVIEW';
+  const showFinanceActions =
+    canFinanceLifecycle && (tab === 'APPROVED' || tab === 'SENT');
+  const showActions = showDraftActions || showFinanceActions;
 
   return (
     <div>
       <PageHeader
         eyebrow="Billing"
         title="Invoices"
-        description="Review budget invoices and manage billing lifecycle."
+        description="Delivery/Account approve drafts; Finance/Account manage sent and paid stages."
       />
 
-      {!canReview && (
+      {role === 'DELIVERY_OWNER' && (
         <Alert tone="info">
-          Invoice review requires Account Owner or ADMIN.
+          You can approve or reject draft invoices. Later stages (Sent / Paid)
+          are managed by Finance Owner or Account Owner — you can still view
+          them here.
+        </Alert>
+      )}
+      {role === 'FINANCE_OWNER' && (
+        <Alert tone="info">
+          After an invoice is approved, you can mark it Sent, Paid, or Rejected.
+          Draft approval is handled by Delivery Owner or Account Owner.
         </Alert>
       )}
 
@@ -170,7 +186,7 @@ export default function InvoicesPage() {
                     {showActions && (
                       <td className={tdClass}>
                         <div className="flex flex-wrap gap-2">
-                          {tab === 'PENDING_REVIEW' && (
+                          {showDraftActions && (
                             <>
                               <button
                                 type="button"
@@ -200,32 +216,65 @@ export default function InvoicesPage() {
                               </button>
                             </>
                           )}
-                          {tab === 'APPROVED' && (
-                            <button
-                              type="button"
-                              className={btnSecondary}
-                              disabled={reviewMut.isPending}
-                              onClick={() =>
-                                reviewMut.mutate({ id: inv.id, action: 'send' })
-                              }
-                            >
-                              Send
-                            </button>
+                          {showFinanceActions && tab === 'APPROVED' && (
+                            <>
+                              <button
+                                type="button"
+                                className={btnSecondary}
+                                disabled={reviewMut.isPending}
+                                onClick={() =>
+                                  reviewMut.mutate({
+                                    id: inv.id,
+                                    action: 'send',
+                                  })
+                                }
+                              >
+                                Send
+                              </button>
+                              <button
+                                type="button"
+                                className={btnDanger}
+                                disabled={reviewMut.isPending}
+                                onClick={() =>
+                                  reviewMut.mutate({
+                                    id: inv.id,
+                                    action: 'reject',
+                                  })
+                                }
+                              >
+                                Reject
+                              </button>
+                            </>
                           )}
-                          {tab === 'SENT' && (
-                            <button
-                              type="button"
-                              className={btnPrimary}
-                              disabled={reviewMut.isPending}
-                              onClick={() =>
-                                reviewMut.mutate({
-                                  id: inv.id,
-                                  action: 'markPaid',
-                                })
-                              }
-                            >
-                              Mark paid
-                            </button>
+                          {showFinanceActions && tab === 'SENT' && (
+                            <>
+                              <button
+                                type="button"
+                                className={btnPrimary}
+                                disabled={reviewMut.isPending}
+                                onClick={() =>
+                                  reviewMut.mutate({
+                                    id: inv.id,
+                                    action: 'markPaid',
+                                  })
+                                }
+                              >
+                                Mark paid
+                              </button>
+                              <button
+                                type="button"
+                                className={btnDanger}
+                                disabled={reviewMut.isPending}
+                                onClick={() =>
+                                  reviewMut.mutate({
+                                    id: inv.id,
+                                    action: 'reject',
+                                  })
+                                }
+                              >
+                                Reject
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>

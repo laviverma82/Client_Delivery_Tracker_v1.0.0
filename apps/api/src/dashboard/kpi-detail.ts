@@ -38,6 +38,7 @@ export const DASHBOARD_KPI_IDS = [
   'on-track',
   'at-risk',
   'escalations',
+  'inactive-total',
   'released-total',
   'total-invoiced',
   'draft-invoiced',
@@ -359,12 +360,13 @@ export async function fetchKpiDetail(
         true,
       );
 
-    case 'released-total':
+    case 'inactive-total':
+    case 'released-total': // legacy KPI id alias
       return candidateRows(
         kpi,
-        'Total Released Employees',
+        'Total Inactive Employees',
         await prisma.candidate.findMany({
-          where: { ...employeeScope, status: CandidateStatus.RELEASED },
+          where: { ...employeeScope, status: CandidateStatus.INACTIVE },
           select: candidateSelect,
           orderBy: { releasedAt: 'desc' },
           take: 200,
@@ -397,24 +399,23 @@ export async function fetchKpiDetail(
       ) {
         return emptyReviewDetail(kpi, titleMap[kpi]);
       }
+      const clientIdFilter = withClientIdScope(ownedClientIds, params.clientId);
       const reviews = await prisma.deliveryReview.findMany({
         where: {
+          organizationId: params.organizationId,
           deletedAt: null,
           ...monthScope,
           ...(engagementHealth ? { engagementHealth } : {}),
           ...(kpi === 'feedback' ? { clientFeedback: ClientFeedback.GOOD } : {}),
-          candidate: billableCandidate,
+          client: {
+            deletedAt: null,
+            ...(clientIdFilter !== undefined ? { id: clientIdFilter } : {}),
+            ...(cc ? { costCenter: cc } : {}),
+          },
         },
         include: {
-          candidate: {
-            select: {
-              id: true,
-              publicId: true,
-              fullName: true,
-              roleTitle: true,
-              client: { select: { name: true } },
-            },
-          },
+          client: { select: { id: true, name: true } },
+          _count: { select: { employeeNotes: true } },
         },
         orderBy: { reviewDate: 'desc' },
         take: 200,
@@ -424,22 +425,26 @@ export async function fetchKpiDetail(
         title: titleMap[kpi],
         columns: [
           { key: 'publicId', label: 'Review' },
-          { key: 'candidate', label: 'Employee' },
           { key: 'client', label: 'Client' },
+          { key: 'periodFrom', label: 'From' },
+          { key: 'periodTo', label: 'To' },
           { key: 'health', label: 'Health' },
           { key: 'feedback', label: 'Feedback' },
           { key: 'utilization', label: 'Utilization', align: 'right' },
+          { key: 'callouts', label: 'Callouts', align: 'right' },
         ],
         rows: reviews.map((r) => ({
           id: r.id,
           entityType: 'review' as const,
-          entityId: r.candidateId,
+          entityId: r.id,
           publicId: r.publicId,
-          candidate: r.candidate.fullName,
-          client: r.candidate.client?.name ?? null,
+          client: r.client?.name ?? null,
+          periodFrom: fmtDate(r.periodStart),
+          periodTo: fmtDate(r.periodEnd),
           health: fmtStatus(r.engagementHealth),
           feedback: r.clientFeedback ? fmtStatus(r.clientFeedback) : null,
           utilization: fmtPct(r.utilizationPct),
+          callouts: r._count.employeeNotes,
         })),
       };
     }
@@ -695,7 +700,7 @@ export async function fetchKpiDetail(
           where: {
             ...billableCandidate,
             status: {
-              in: [CandidateStatus.ACTIVE, CandidateStatus.RELEASED],
+              in: [CandidateStatus.ACTIVE, CandidateStatus.INACTIVE],
             },
           },
           select: {
@@ -713,7 +718,7 @@ export async function fetchKpiDetail(
             candidate: {
               ...billableCandidate,
               status: {
-                in: [CandidateStatus.ACTIVE, CandidateStatus.RELEASED],
+                in: [CandidateStatus.ACTIVE, CandidateStatus.INACTIVE],
               },
             },
           },
@@ -803,7 +808,7 @@ export async function fetchKpiDetail(
           { key: 'client', label: 'Client' },
           { key: 'role', label: 'Role' },
           { key: 'status', label: 'Status' },
-          { key: 'releasedAt', label: 'Released / end' },
+          { key: 'releasedAt', label: 'Inactive / end' },
         ],
         rows: forMonth.slice(0, 200).map(({ candidate: c }) => ({
           id: c.id,
@@ -859,7 +864,7 @@ function candidateRows(
     { key: 'role', label: 'Role' },
   ];
   if (includeStatus) columns.push({ key: 'status', label: 'Status' });
-  if (includeReleased) columns.push({ key: 'releasedAt', label: 'Released' });
+  if (includeReleased) columns.push({ key: 'releasedAt', label: 'Inactive' });
 
   return {
     kpi,
@@ -923,11 +928,13 @@ function emptyReviewDetail(
     title,
     columns: [
       { key: 'publicId', label: 'Review' },
-      { key: 'candidate', label: 'Employee' },
       { key: 'client', label: 'Client' },
+      { key: 'periodFrom', label: 'From' },
+      { key: 'periodTo', label: 'To' },
       { key: 'health', label: 'Health' },
       { key: 'feedback', label: 'Feedback' },
       { key: 'utilization', label: 'Utilization', align: 'right' },
+      { key: 'callouts', label: 'Callouts', align: 'right' },
     ],
     rows: [],
   };

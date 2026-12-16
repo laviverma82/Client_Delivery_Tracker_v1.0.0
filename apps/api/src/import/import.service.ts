@@ -364,6 +364,24 @@ export class ImportService {
       const costCenter = await this.resolveImportCostCenter(row, i, errors);
       if (!costCenter) continue;
       const billable = normalized.category === EmployeeCategory.BILLABLE;
+      if (billable) {
+        if (!str(row.joinedOn)) {
+          errors.push({
+            row: i,
+            field: 'joinedOn',
+            message: 'Client start date (joinedOn) is required for BILLABLE',
+          });
+          continue;
+        }
+        if (!str(row.contractEndDate)) {
+          errors.push({
+            row: i,
+            field: 'contractEndDate',
+            message: 'Contract end date is required for BILLABLE',
+          });
+          continue;
+        }
+      }
       if (!commit) continue;
       const publicId = await this.ids.allocateNext(organizationId, 'CD');
       const candidate = await this.prisma.candidate.create({
@@ -458,12 +476,6 @@ export class ImportService {
           message: `${field} is only allowed when category is BENCH`,
         };
       }
-    }
-    if (category === EmployeeCategory.BILLABLE && (has('team') || has('supportFunction'))) {
-      return {
-        field: has('team') ? 'team' : 'supportFunction',
-        message: 'team and supportFunction are not allowed when category is BILLABLE',
-      };
     }
     return null;
   }
@@ -943,8 +955,8 @@ export class ImportService {
     let created = 0;
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
-      const candidateId = str(row.candidateId);
-      const candidatePublicId = str(row.candidatePublicId);
+      const clientId = str(row.clientId);
+      const clientCode = str(row.clientCode);
       const yearMonth = str(row.yearMonth);
       const reviewDate = str(row.reviewDate);
       const clientFeedback = str(row.clientFeedback)?.toUpperCase();
@@ -1000,103 +1012,111 @@ export class ImportService {
         });
         continue;
       }
-      if (!candidateId && !candidatePublicId) {
+      if (!clientId && !clientCode) {
         errors.push({
           row: i,
-          field: 'candidateId',
-          message: 'candidateId or candidatePublicId is required',
+          field: 'clientId',
+          message: 'clientId or clientCode is required',
         });
         continue;
       }
-      const candidate = await this.prisma.candidate.findFirst({
+      const client = await this.prisma.client.findFirst({
         where: {
           organizationId,
           deletedAt: null,
-          ...(candidateId
-            ? { id: candidateId }
-            : { publicId: candidatePublicId!.toUpperCase() }),
+          ...(clientId
+            ? { id: clientId }
+            : { code: clientCode!.toUpperCase() }),
         },
       });
-      if (!candidate) {
-        errors.push({ row: i, field: 'candidateId', message: 'Candidate not found' });
+      if (!client) {
+        errors.push({ row: i, field: 'clientId', message: 'Client not found' });
         continue;
       }
-      if (
-        candidate.status !== CandidateStatus.ACTIVE ||
-        candidate.category !== EmployeeCategory.BILLABLE
-      ) {
+
+      const employees = await this.prisma.candidate.findMany({
+        where: {
+          organizationId,
+          clientId: client.id,
+          deletedAt: null,
+          status: CandidateStatus.ACTIVE,
+          category: EmployeeCategory.BILLABLE,
+        },
+        select: { id: true },
+      });
+      if (employees.length === 0) {
         errors.push({
           row: i,
-          field: 'candidateId',
-          message: 'Delivery reviews can only be created for active billable employees',
+          field: 'clientId',
+          message:
+            'Delivery reviews require at least one active billable employee on the client',
         });
         continue;
       }
-      const existing = await this.prisma.deliveryReview.findUnique({
-        where: {
-          candidateId_yearMonth: {
-            candidateId: candidate.id,
-            yearMonth,
-          },
-        },
-      });
-      if (existing && !existing.deletedAt) {
+
+      let periodStart: Date;
+      let periodEnd: Date;
+      try {
+        ({ periodStart, periodEnd } = periodFromYearMonth(yearMonth));
+      } catch {
         errors.push({
           row: i,
           field: 'yearMonth',
-          message: 'Delivery review already exists for candidate and yearMonth',
+          message: 'yearMonth must be YYYY-MM',
         });
         continue;
       }
+
       if (!commit || !actorUserId) continue;
 
-      const timesheet = await this.prisma.timesheet.findFirst({
+      const timesheets = await this.prisma.timesheet.findMany({
         where: {
           organizationId,
-          candidateId: candidate.id,
           yearMonth,
           deletedAt: null,
+          candidateId: { in: employees.map((e) => e.id) },
+        },
+        select: { attendancePct: true },
+      });
+      const present = timesheets
+        .map((t) => Number(t.attendancePct))
+        .filter((n) => !Number.isNaN(n));
+      const utilizationPct =
+        present.length > 0
+          ? Math.round(
+              (present.reduce((a, b) => a + b, 0) / present.length) * 100,
+            ) / 100
+          : null;
+      const timesheetMissing = present.length < employees.length;
+
+      const publicId = await this.ids.allocateNext(organizationId, 'DEL');
+      const review = await this.prisma.deliveryReview.create({
+        data: {
+          organizationId,
+          publicId,
+          clientId: client.id,
+          yearMonth,
+          periodStart,
+          periodEnd,
+          reviewDate: new Date(reviewDate),
+          utilizationPct,
+          timesheetMissing,
+          clientFeedback: clientFeedback as ClientFeedback,
+          engagementHealth: engagementHealth as EngagementHealth,
+          escalationNotes: escalationNotes ?? null,
+          reviewerId: actorUserId,
         },
       });
-      const publicId = await this.ids.allocateNext(organizationId, 'DEL');
-      try {
-        const review = await this.prisma.deliveryReview.create({
-          data: {
-            organizationId,
-            publicId,
-            candidateId: candidate.id,
-            yearMonth,
-            reviewDate: new Date(reviewDate),
-            utilizationPct: timesheet ? timesheet.attendancePct : null,
-            timesheetMissing: !timesheet,
-            clientFeedback: clientFeedback as ClientFeedback,
-            engagementHealth: engagementHealth as EngagementHealth,
-            escalationNotes: escalationNotes ?? null,
-            reviewerId: actorUserId,
-          },
-        });
-        await this.audit.record({
-          organizationId,
-          actorUserId,
-          action: 'IMPORT',
-          entityType: 'DeliveryReview',
-          entityId: review.id,
-          entityPublicId: review.publicId,
-          after: review,
-        });
-        created += 1;
-      } catch (e) {
-        if (isUniqueConflict(e)) {
-          errors.push({
-            row: i,
-            field: 'yearMonth',
-            message:
-              'Delivery review already exists for candidate and yearMonth',
-          });
-        } else {
-          throw e;
-        }
-      }
+      await this.audit.record({
+        organizationId,
+        actorUserId,
+        action: 'IMPORT',
+        entityType: 'DeliveryReview',
+        entityId: review.id,
+        entityPublicId: review.publicId,
+        after: review,
+      });
+      created += 1;
     }
     return created;
   }

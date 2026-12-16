@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -10,6 +11,7 @@ import {
   InvoiceStatus,
   LeaveStatus,
   Prisma,
+  Role,
 } from '@prisma/client';
 import { computeInvoiceBilling, computeLeaveAndLopDays } from '@cdt/shared-utils';
 import { paginationMeta, paginationSkip } from '@cdt/shared-types';
@@ -423,9 +425,36 @@ export class InvoicesService {
     dto: RejectInvoiceDto,
   ) {
     const before = await this.findOne(user, id);
-    if (before.status !== InvoiceStatus.PENDING_REVIEW) {
-      throw new BadRequestException('Only pending invoices can be rejected');
+    const role = user.role;
+    const isAdminOrAo =
+      role === Role.ADMIN ||
+      role === 'ADMIN' ||
+      role === Role.ACCOUNT_OWNER ||
+      role === 'ACCOUNT_OWNER';
+    const isDo = role === Role.DELIVERY_OWNER || role === 'DELIVERY_OWNER';
+    const isFo = role === Role.FINANCE_OWNER || role === 'FINANCE_OWNER';
+
+    if (before.status === InvoiceStatus.PENDING_REVIEW) {
+      if (!isAdminOrAo && !isDo) {
+        throw new ForbiddenException(
+          'Only Delivery Owner, Account Owner, or Admin can reject draft invoices',
+        );
+      }
+    } else if (
+      before.status === InvoiceStatus.APPROVED ||
+      before.status === InvoiceStatus.SENT
+    ) {
+      if (!isAdminOrAo && !isFo) {
+        throw new ForbiddenException(
+          'Only Finance Owner, Account Owner, or Admin can reject approved or sent invoices',
+        );
+      }
+    } else {
+      throw new BadRequestException(
+        'Only pending, approved, or sent invoices can be rejected',
+      );
     }
+
     const invoice = await this.prisma.invoice.update({
       where: { id },
       data: {

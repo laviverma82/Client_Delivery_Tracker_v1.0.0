@@ -4,6 +4,7 @@ export const Role = z.enum([
   'ADMIN',
   'DELIVERY_OWNER',
   'ACCOUNT_OWNER',
+  'FINANCE_OWNER',
 ]);
 export type Role = z.infer<typeof Role>;
 

@@ -46,7 +46,7 @@ Passwords come from your environment admin (often `Admin@123` on hosted demo).
 | **Billable** | Placed at a client; can have timesheets, reviews, invoices. |
 | **Non-billable** | Internal roles (HR, Finance, Leadership, Delivery staff, etc.). |
 | **Bench** | Between client placements; track interviews and manager feedback. |
-| **Active / Released** | Currently engaged vs rolled off (history is kept). |
+| **Active / Inactive** | Currently engaged vs left the organization (history is kept). |
 | **Cost center** | Filter **BrickRed** or **Agyom** in the header so KPIs and lists match that unit. |
 | **Approved leave only** | Pending or rejected leave does **not** reduce timesheet days. |
 | **Public IDs** | Human-friendly codes: `CD-` employee, `LV-` leave, `TSH-` timesheet, `DEL-` review, `INV-` invoice. |
@@ -164,13 +164,15 @@ Passwords come from your environment admin (often `Admin@123` on hosted demo).
 
 ### 3.9 Delivery reviews
 
-**Purpose:** Monthly human judgment of engagement health and client feedback (billable).
+**Purpose:** Monthly human judgment of **client** engagement health and feedback (one review per client per month).
 
-**Health values:** On Track · At Risk · Escalated (escalated needs notes).
+**Health values:** On Track · At Risk · Escalated (At Risk / Escalated need overall notes).
 
 **Feedback values:** Good · Average · Poor.
 
-**How to use:** **Delivery Reviews** → select employee + month → enter utilization, feedback, health → Save.
+**Utilization:** Client average from active billable employees’ timesheets; optional employee callouts show per-person utilization.
+
+**How to use:** **Delivery Reviews** → select **client** + month → enter feedback, health → optionally add employee Escalation/Appreciation notes → Save.
 
 ---
 
@@ -224,7 +226,7 @@ Amounts follow the employee’s hourly or fixed billing setup.
 4. Record **Leave** when they will be away.  
 5. Enter monthly **Timesheet** when the period closes; leave as Pending.  
 6. After Account Owner approves the timesheet, **generate Invoice** if not auto-created.  
-7. Write the monthly **Delivery Review** (health + client feedback).  
+7. Write the monthly **Delivery Review** per **client** (health + client feedback; optional employee callouts).  
 8. Use **Dashboard** to chase missing timesheets, at-risk engagements, and bench aging.
 
 ---

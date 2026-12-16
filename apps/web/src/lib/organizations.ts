@@ -20,6 +20,9 @@ export type Organization = {
   accentClass: string;
 };
 
+/** Shared AgBr application mark (square; works on light and dark chrome). */
+const AG_BR_LOGO = '/brands/AgBr_Logo.png';
+
 export const ORGANIZATIONS: Organization[] = [
   {
     id: 'cdt',
@@ -27,6 +30,10 @@ export const ORGANIZATIONS: Organization[] = [
     shortName: 'CDT',
     productName: 'CDT',
     tagline: 'Client Delivery Tracker',
+    logoLightSrc: AG_BR_LOGO,
+    logoDarkSrc: AG_BR_LOGO,
+    logoMarkLightSrc: AG_BR_LOGO,
+    logoMarkDarkSrc: AG_BR_LOGO,
     accentClass: 'border-primary/40 bg-primary/10 text-primary',
   },
   {
@@ -35,10 +42,10 @@ export const ORGANIZATIONS: Organization[] = [
     shortName: 'BrickRed',
     productName: 'CDT',
     tagline: 'Client Delivery Tracker',
-    logoLightSrc: '/brands/brickred-light.png',
-    logoDarkSrc: '/brands/brickred-dark.png',
-    logoMarkLightSrc: '/brands/brickred-mark-light.png',
-    logoMarkDarkSrc: '/brands/brickred-mark-dark.png',
+    logoLightSrc: AG_BR_LOGO,
+    logoDarkSrc: AG_BR_LOGO,
+    logoMarkLightSrc: AG_BR_LOGO,
+    logoMarkDarkSrc: AG_BR_LOGO,
     accentClass: 'border-[#A6192E]/40 bg-[#A6192E]/10 text-[#A6192E]',
   },
   {
@@ -47,6 +54,10 @@ export const ORGANIZATIONS: Organization[] = [
     shortName: 'Agyom',
     productName: 'CDT',
     tagline: 'Client Delivery Tracker',
+    logoLightSrc: AG_BR_LOGO,
+    logoDarkSrc: AG_BR_LOGO,
+    logoMarkLightSrc: AG_BR_LOGO,
+    logoMarkDarkSrc: AG_BR_LOGO,
     accentClass: 'border-[#0F766E]/40 bg-[#0F766E]/10 text-[#0F766E]',
   },
 ];

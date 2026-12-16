@@ -52,13 +52,13 @@ export class ClientsController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.DELIVERY_OWNER)
+  @Roles(Role.ADMIN, Role.DELIVERY_OWNER, Role.ACCOUNT_OWNER)
   create(@Body() dto: CreateClientDto, @CurrentUser() user: AuthUser) {
     return this.clients.create(user, dto);
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN, Role.DELIVERY_OWNER)
+  @Roles(Role.ADMIN, Role.DELIVERY_OWNER, Role.ACCOUNT_OWNER)
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateClientDto,
@@ -68,7 +68,7 @@ export class ClientsController {
   }
 
   @Delete(':id')
-  @Roles(Role.ADMIN, Role.DELIVERY_OWNER)
+  @Roles(Role.ADMIN)
   remove(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,

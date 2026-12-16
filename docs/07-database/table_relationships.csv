@@ -1,0 +1,37 @@
+FromTable,FromColumn,ToTable,ToColumn,Cardinality,Required,Notes
+users,organization_id,organizations,id,N:1,Yes,Tenant scope
+clients,organization_id,organizations,id,N:1,Yes,Tenant scope
+client_ownerships,organization_id,organizations,id,N:1,Yes,Tenant scope
+candidates,organization_id,organizations,id,N:1,Yes,Tenant scope
+candidate_bench_feedback,organization_id,organizations,id,N:1,Yes,Tenant scope
+leaves,organization_id,organizations,id,N:1,Yes,Tenant scope
+timesheets,organization_id,organizations,id,N:1,Yes,Tenant scope
+invoices,organization_id,organizations,id,N:1,Yes,Tenant scope
+delivery_reviews,organization_id,organizations,id,N:1,Yes,Tenant scope
+audit_logs,organization_id,organizations,id,N:1,Yes,Tenant scope
+id_sequences,organization_id,organizations,id,N:1,Yes,Part of composite PK (organization_id prefix)
+refresh_tokens,user_id,users,id,N:1,Yes,
+client_ownerships,user_id,users,id,N:1,Yes,Client ownership bridge
+client_ownerships,client_id,clients,id,N:1,Yes,Client ownership bridge
+candidates,client_id,clients,id,N:1,No,Optional for bench/non-billable
+candidates,released_by_id,users,id,N:1,No,User who released candidate
+candidates,account_manager_user_id,users,id,N:1,No,Account manager
+candidates,delivery_owner_user_id,users,id,N:1,No,Delivery owner
+candidates,sales_owner_user_id,users,id,N:1,No,Sales owner
+candidate_bench_feedback,candidate_id,candidates,id,N:1,Yes,
+candidate_bench_feedback,author_user_id,users,id,N:1,Yes,
+leaves,candidate_id,candidates,id,N:1,Yes,
+leaves,requested_by_id,users,id,N:1,Yes,
+leaves,approver_id,users,id,N:1,No,
+timesheets,candidate_id,candidates,id,N:1,Yes,Unique per (candidate_id year_month)
+timesheets,approved_by_id,users,id,N:1,No,
+invoices,candidate_id,candidates,id,N:1,Yes,
+invoices,timesheet_id,timesheets,id,1:1,Yes,timesheet_id is unique
+invoices,generated_by_id,users,id,N:1,Yes,
+invoices,reviewed_by_id,users,id,N:1,No,
+delivery_reviews,client_id,clients,id,N:1,Yes,Unique per (client_id year_month)
+delivery_reviews,reviewer_id,users,id,N:1,Yes,
+delivery_review_employee_notes,delivery_review_id,delivery_reviews,id,N:1,Yes,Cascade delete with parent review
+delivery_review_employee_notes,candidate_id,candidates,id,N:1,Yes,Unique per (delivery_review_id candidate_id)
+lookup_values,type_id,lookup_types,id,N:1,Yes,
+audit_logs,actor_user_id,users,id,N:1,No,

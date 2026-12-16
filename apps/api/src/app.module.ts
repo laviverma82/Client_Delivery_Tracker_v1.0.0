@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { PrismaModule } from './prisma/prisma.module';
 import { IdSequenceModule } from './common/id-sequence.module';
 import { HealthModule } from './health/health.module';
@@ -16,6 +17,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { ImportModule } from './import/import.module';
 import { SearchModule } from './search/search.module';
 import { InvoicesModule } from './invoices/invoices.module';
+import { FinanceModule } from './finance/finance.module';
 
 @Module({
   imports: [
@@ -23,6 +25,7 @@ import { InvoicesModule } from './invoices/invoices.module';
       isGlobal: true,
       envFilePath: ['.env', '../../.env'],
     }),
+    ScheduleModule.forRoot(),
     PrismaModule,
     IdSequenceModule,
     HealthModule,
@@ -39,6 +42,7 @@ import { InvoicesModule } from './invoices/invoices.module';
     ImportModule,
     SearchModule,
     InvoicesModule,
+    FinanceModule,
   ],
 })
 export class AppModule {}

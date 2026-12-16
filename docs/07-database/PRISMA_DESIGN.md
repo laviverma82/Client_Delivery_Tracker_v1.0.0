@@ -52,7 +52,7 @@ enum Role {
   ACCOUNT_OWNER
 }
 
-enum CandidateStatus { ACTIVE RELEASED }
+enum CandidateStatus { ACTIVE INACTIVE }
 
 enum EmployeeCategory { BILLABLE NON_BILLABLE BENCH }
 
@@ -145,7 +145,7 @@ model Candidate {
   releasedBy User?            @relation("CandidateReleaser", fields: [releasedById], references: [id])
   leaves     Leave[]
   timesheets Timesheet[]
-  reviews    DeliveryReview[]
+  reviewEmployeeNotes DeliveryReviewEmployeeNote[]
 
   @@index([clientId])
   @@index([status])
@@ -208,27 +208,43 @@ model Timesheet {
 }
 
 model DeliveryReview {
-  id                     String            @id @default(uuid()) @db.Uuid
-  publicId               String            @unique @map("public_id")
-  candidateId            String            @map("candidate_id") @db.Uuid
-  yearMonth              String            @map("year_month")
-  reviewDate             DateTime          @map("review_date") @db.Date
-  utilizationPct         Decimal?          @map("utilization_pct") @db.Decimal(5, 2)
-  timesheetMissing       Boolean           @default(false) @map("timesheet_missing")
-  clientFeedback         ClientFeedback    @map("client_feedback")
-  engagementHealth       EngagementHealth  @map("engagement_health")
-  escalationNotes        String?           @map("escalation_notes")
-  reviewerId             String            @map("reviewer_id") @db.Uuid
-  createdAt              DateTime          @default(now()) @map("created_at")
-  updatedAt              DateTime          @updatedAt @map("updated_at")
-  deletedAt              DateTime?         @map("deleted_at")
+  id               String           @id @default(uuid()) @db.Uuid
+  publicId         String           @map("public_id")
+  clientId         String           @map("client_id") @db.Uuid
+  yearMonth        String           @map("year_month")
+  reviewDate       DateTime         @map("review_date") @db.Date
+  utilizationPct   Decimal?         @map("utilization_pct") @db.Decimal(5, 2)
+  timesheetMissing Boolean          @default(false) @map("timesheet_missing")
+  clientFeedback   ClientFeedback   @map("client_feedback")
+  engagementHealth EngagementHealth @map("engagement_health")
+  escalationNotes  String?          @map("escalation_notes")
+  reviewerId       String           @map("reviewer_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+  deletedAt        DateTime?        @map("deleted_at")
 
-  candidate Candidate @relation(fields: [candidateId], references: [id])
-  reviewer  User      @relation("Reviewer", fields: [reviewerId], references: [id])
+  client        Client                       @relation(fields: [clientId], references: [id])
+  reviewer      User                         @relation("Reviewer", fields: [reviewerId], references: [id])
+  employeeNotes DeliveryReviewEmployeeNote[]
 
-  @@unique([candidateId, yearMonth])
+  @@unique([clientId, yearMonth])
   @@index([yearMonth, engagementHealth])
   @@map("delivery_reviews")
+}
+
+model DeliveryReviewEmployeeNote {
+  id               String                 @id @default(uuid()) @db.Uuid
+  deliveryReviewId String                 @map("delivery_review_id") @db.Uuid
+  candidateId      String                 @map("candidate_id") @db.Uuid
+  noteType         DeliveryReviewNoteType @map("note_type")
+  notes            String
+  utilizationPct   Decimal?               @map("utilization_pct") @db.Decimal(5, 2)
+
+  deliveryReview DeliveryReview @relation(fields: [deliveryReviewId], references: [id], onDelete: Cascade)
+  candidate      Candidate      @relation(fields: [candidateId], references: [id])
+
+  @@unique([deliveryReviewId, candidateId])
+  @@map("delivery_review_employee_notes")
 }
 
 model AuditLog {

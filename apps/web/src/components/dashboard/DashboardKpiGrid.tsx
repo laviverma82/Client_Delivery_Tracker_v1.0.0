@@ -5,13 +5,13 @@ import DashboardKpiTile, { DashboardKpiTileProps } from './DashboardKpiTile';
 export default function DashboardKpiGrid({
   items,
   onItemClick,
-  onItemDownload,
-  downloadingId = null,
 }: {
   items: (DashboardKpiTileProps & { id: string; label: string })[];
-  onItemClick?: (id: string, label: string) => void;
-  onItemDownload?: (id: string, label: string) => void;
-  downloadingId?: string | null;
+  onItemClick?: (
+    id: string,
+    label: string,
+    item: DashboardKpiTileProps & { id: string; label: string },
+  ) => void;
 }) {
   const prefersReducedMotion = useReducedMotion();
 
@@ -28,15 +28,9 @@ export default function DashboardKpiGrid({
             {...item}
             onClick={
               onItemClick
-                ? () => onItemClick(item.id, item.label)
+                ? () => onItemClick(item.id, item.label, item)
                 : undefined
             }
-            onDownload={
-              onItemDownload
-                ? () => onItemDownload(item.id, item.label)
-                : undefined
-            }
-            downloading={downloadingId === item.id}
           />
         </motion.div>
       ))}

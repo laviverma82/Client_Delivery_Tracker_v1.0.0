@@ -25,6 +25,53 @@ export function utcToday(): Date {
   );
 }
 
+const IST_TIME_ZONE = 'Asia/Kolkata';
+
+/** Calendar date YYYY-MM-DD in Asia/Kolkata. */
+export function istCalendarDate(d: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: IST_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+/** IST date-only (stored as UTC midnight of that calendar day). */
+export function istToday(now: Date = new Date()): Date {
+  const [year, month, day] = istCalendarDate(now).split('-').map(Number);
+  return new Date(Date.UTC(year!, month! - 1, day!));
+}
+
+/** Next calendar day after a date-only value (UTC midnight components). */
+export function istDayAfter(dateOnly: Date): Date {
+  return new Date(
+    Date.UTC(
+      dateOnly.getUTCFullYear(),
+      dateOnly.getUTCMonth(),
+      dateOnly.getUTCDate() + 1,
+    ),
+  );
+}
+
+/** True when IST today is strictly after the given date-only end day. */
+export function isIstAfterEndDate(
+  endDate: Date,
+  today: Date = istToday(),
+): boolean {
+  const end = Date.UTC(
+    endDate.getUTCFullYear(),
+    endDate.getUTCMonth(),
+    endDate.getUTCDate(),
+  );
+  const t = Date.UTC(
+    today.getUTCFullYear(),
+    today.getUTCMonth(),
+    today.getUTCDate(),
+  );
+  return t > end;
+}
+
 /** Previous calendar month as YYYY-MM. */
 export function previousYearMonth(yearMonth: string): string {
   const { periodStart } = periodFromYearMonth(yearMonth);
@@ -67,7 +114,7 @@ export function yearMonthsBetween(from: Date, to: Date): string[] {
  *
  * Timesheets are filled for the previous month (e.g. August is filled in
  * September), so ACTIVE candidates are only due through the prior month.
- * RELEASED candidates include their release/contract-end month immediately,
+ * INACTIVE candidates include their inactive/contract-end month immediately,
  * even when that month is the current calendar month.
  */
 export function timesheetDueEndDate(
@@ -80,7 +127,7 @@ export function timesheetDueEndDate(
 ): Date | null {
   const employmentEnd = candidate.contractEndDate ?? candidate.releasedAt ?? null;
 
-  if (candidate.status === 'RELEASED') {
+  if (candidate.status === 'INACTIVE') {
     return employmentEnd;
   }
 

@@ -16,6 +16,7 @@ import Alert from '../ui/Alert';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import Select from '../ui/Select';
+import StatusPill from '../ui/StatusPill';
 import {
   fieldClass,
   tableWrap,
@@ -37,6 +38,8 @@ type BulkRow = {
   leaveDays: number;
   daysWorked: string;
   remarks: string;
+  /** Existing timesheet approval status for the selected month, if any. */
+  timesheetStatus?: string | null;
   error?: string | null;
   saved?: boolean;
 };
@@ -93,6 +96,18 @@ function formatYearMonthLabel(yearMonth: string) {
   });
 }
 
+function timesheetApprovalStatus(t: {
+  status?: string | null;
+  approvalStatus?: string | null;
+}): string | null {
+  const value = t.status ?? t.approvalStatus ?? null;
+  return value?.trim() ? value : null;
+}
+
+function isApprovedTimesheetStatus(status?: string | null): boolean {
+  return (status ?? '').trim().toUpperCase() === 'APPROVED';
+}
+
 function buildRows(
   candidates: BulkFillCandidate[],
   yearMonth: string,
@@ -101,6 +116,8 @@ function buildRows(
     workingDays?: number | null;
     daysWorked?: number | null;
     remarks?: string | null;
+    status?: string | null;
+    approvalStatus?: string | null;
   }>,
   leaves: Array<{
     candidateId: string;
@@ -134,12 +151,12 @@ function buildRows(
     const workingDays = existing?.workingDays ?? 22;
     const suggested = Math.max(0, Number(workingDays) - leaveDays);
     const released =
-      c.status === 'RELEASED' ||
+      c.status === 'INACTIVE' ||
       (typeof c.status === 'string' &&
-        c.status.replace(/_/g, ' ').toUpperCase() === 'RELEASED');
+        c.status.replace(/_/g, ' ').toUpperCase() === 'INACTIVE');
     return {
       candidateId: c.id,
-      candidateName: released ? `${c.name} (Released)` : c.name,
+      candidateName: released ? `${c.name} (Inactive)` : c.name,
       workingDays: String(workingDays),
       leaveDays,
       daysWorked:
@@ -147,6 +164,7 @@ function buildRows(
           ? String(existing.daysWorked)
           : String(suggested),
       remarks: existing?.remarks ?? '',
+      timesheetStatus: existing ? timesheetApprovalStatus(existing) : null,
       error: null,
       saved: false,
     };
@@ -310,11 +328,11 @@ export default function BulkFillTimesheetsDialog({
 
   function updateRow(candidateId: string, patch: Partial<BulkRow>) {
     setRows((prev) =>
-      prev.map((r) =>
-        r.candidateId === candidateId
-          ? { ...r, ...patch, saved: false, error: null }
-          : r,
-      ),
+      prev.map((r) => {
+        if (r.candidateId !== candidateId) return r;
+        if (isApprovedTimesheetStatus(r.timesheetStatus)) return r;
+        return { ...r, ...patch, saved: false, error: null };
+      }),
     );
   }
 
@@ -337,11 +355,24 @@ export default function BulkFillTimesheetsDialog({
       return;
     }
 
+    const editableRows = rows.filter(
+      (r) => !isApprovedTimesheetStatus(r.timesheetStatus),
+    );
+    if (editableRows.length === 0) {
+      setError(
+        'All listed timesheets are approved and locked. Nothing to save.',
+      );
+      return;
+    }
+
     setSaving(true);
     let failCount = 0;
     const next = [...rows];
     for (let i = 0; i < next.length; i += 1) {
       const row = next[i];
+      if (isApprovedTimesheetStatus(row.timesheetStatus)) {
+        continue;
+      }
       const workingDays = Number(row.workingDays);
       const daysWorked = Number(row.daysWorked);
       if (!Number.isFinite(workingDays) || workingDays < 0) {
@@ -364,14 +395,20 @@ export default function BulkFillTimesheetsDialog({
         continue;
       }
       try {
-        await timesheetsApi.upsert({
+        const saved = await timesheetsApi.upsert({
           candidateId: row.candidateId,
           yearMonth,
           workingDays,
           daysWorked,
           remarks: row.remarks || undefined,
         });
-        next[i] = { ...row, error: null, saved: true };
+        next[i] = {
+          ...row,
+          error: null,
+          saved: true,
+          timesheetStatus:
+            timesheetApprovalStatus(saved) ?? row.timesheetStatus ?? 'PENDING',
+        };
       } catch (err) {
         next[i] = {
           ...row,
@@ -402,9 +439,13 @@ export default function BulkFillTimesheetsDialog({
       ? `Bulk fill timesheets — ${formatYearMonthLabel(yearMonth)}`
       : 'Bulk fill by client';
 
+  const editableCount = rows.filter(
+    (r) => !isApprovedTimesheetStatus(r.timesheetStatus),
+  ).length;
+
   const canSave =
     !saving &&
-    rows.length > 0 &&
+    editableCount > 0 &&
     Boolean(yearMonth) &&
     (mode === 'by-candidates' || Boolean(clientId));
 
@@ -479,11 +520,14 @@ export default function BulkFillTimesheetsDialog({
                   <th className={thClass}>Leave / LOP</th>
                   <th className={thClass}>Days worked</th>
                   <th className={thClass}>Remarks</th>
-                  <th className={thClass}>Status</th>
+                  <th className={thClass}>Timesheet status</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
+                {rows.map((row) => {
+                  const locked = isApprovedTimesheetStatus(row.timesheetStatus);
+                  const inputsDisabled = saving || locked;
+                  return (
                   <tr key={row.candidateId}>
                     <td className={tdClass}>{row.candidateName}</td>
                     <td className={tdClass}>
@@ -493,7 +537,7 @@ export default function BulkFillTimesheetsDialog({
                         step={0.5}
                         className={`${fieldClass} !py-1.5`}
                         value={row.workingDays}
-                        disabled={saving}
+                        disabled={inputsDisabled}
                         onChange={(e) =>
                           updateRow(row.candidateId, {
                             workingDays: e.target.value,
@@ -511,7 +555,7 @@ export default function BulkFillTimesheetsDialog({
                         step={0.5}
                         className={`${fieldClass} !py-1.5`}
                         value={row.daysWorked}
-                        disabled={saving}
+                        disabled={inputsDisabled}
                         onChange={(e) =>
                           updateRow(row.candidateId, {
                             daysWorked: e.target.value,
@@ -524,7 +568,7 @@ export default function BulkFillTimesheetsDialog({
                         type="text"
                         className={`${fieldClass} !py-1.5`}
                         value={row.remarks}
-                        disabled={saving}
+                        disabled={inputsDisabled}
                         onChange={(e) =>
                           updateRow(row.candidateId, {
                             remarks: e.target.value,
@@ -533,18 +577,30 @@ export default function BulkFillTimesheetsDialog({
                       />
                     </td>
                     <td className={tdClass}>
-                      {row.error ? (
-                        <span className="text-xs text-destructive">
-                          {row.error}
-                        </span>
-                      ) : row.saved ? (
-                        <span className="text-xs text-success">Saved</span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
+                      <div className="flex flex-col gap-1">
+                        {row.timesheetStatus ? (
+                          <StatusPill status={row.timesheetStatus} />
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            Not filled
+                          </span>
+                        )}
+                        {locked ? (
+                          <span className="text-xs text-muted-foreground">
+                            Locked — approved
+                          </span>
+                        ) : row.error ? (
+                          <span className="text-xs text-destructive">
+                            {row.error}
+                          </span>
+                        ) : row.saved ? (
+                          <span className="text-xs text-success">Saved</span>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -570,7 +626,9 @@ export default function BulkFillTimesheetsDialog({
             disabled={!canSave}
             onClick={() => void save()}
           >
-            {saving ? 'Saving…' : `Save ${rows.length || ''} timesheets`}
+            {saving
+              ? 'Saving…'
+              : `Save ${editableCount || ''} timesheet${editableCount === 1 ? '' : 's'}`}
           </Button>
         </div>
       </div>

@@ -1,8 +1,8 @@
-export type Role = 'ADMIN' | 'DELIVERY_OWNER' | 'ACCOUNT_OWNER';
+export type Role = 'ADMIN' | 'DELIVERY_OWNER' | 'ACCOUNT_OWNER' | 'FINANCE_OWNER';
 
 export type EngagementHealth = 'ON_TRACK' | 'AT_RISK' | 'ESCALATED';
 
-export type CandidateStatus = 'ACTIVE' | 'RELEASED';
+export type CandidateStatus = 'ACTIVE' | 'INACTIVE';
 
 export type EmployeeCategory = 'BILLABLE' | 'NON_BILLABLE' | 'BENCH';
 
@@ -164,21 +164,43 @@ export interface Timesheet {
   } | null;
 }
 
+export type DeliveryReviewNoteType = 'ESCALATION' | 'APPRECIATION';
+
+export interface DeliveryReviewEmployeeNote {
+  id?: string;
+  candidateId: string;
+  noteType: DeliveryReviewNoteType | string;
+  notes: string;
+  utilizationPct?: number | null;
+  hasImage?: boolean;
+  imageDataUrl?: string | null;
+  imageFileName?: string | null;
+  imageMime?: string | null;
+  candidate?: {
+    id: string;
+    publicId?: string;
+    fullName?: string;
+    roleTitle?: string | null;
+    clientId?: string | null;
+  } | null;
+}
+
 export interface DeliveryReview {
   id: string;
   publicId?: string;
-  candidateId: string;
-  candidate?: (Candidate & {
-    client?: Client | null;
-    roleTitle?: string | null;
-  }) | null;
+  clientId: string;
+  client?: Client | null;
   yearMonth: string;
+  periodStart?: string;
+  periodEnd?: string;
   reviewDate?: string;
   utilizationPct?: number | null;
   timesheetMissing?: boolean;
   clientFeedback?: string | null;
   engagementHealth: EngagementHealth | string;
   escalationNotes?: string | null;
+  employeeNotes?: DeliveryReviewEmployeeNote[];
+  employeeNotesCount?: number;
   reviewer?: {
     id: string;
     fullName: string;
@@ -240,6 +262,91 @@ export interface UserRow {
   fullName: string;
   role: Role | string;
   isActive?: boolean;
+}
+
+export interface EmployeeCostProfile {
+  id: string;
+  monthlySalary: number;
+  /** Separate from salary; defaults to 0. */
+  operatingCost: number;
+  currency: string;
+  effectiveFrom: string;
+  notes: string | null;
+  updatedAt: string;
+  updatedById: string | null;
+}
+
+export interface ClientFinanceProfile {
+  id: string;
+  legalBillingName: string | null;
+  taxes: number;
+  otherExpenses: number;
+  notes: string | null;
+  updatedAt: string;
+  updatedById: string | null;
+}
+
+export interface FinanceEmployeeRow {
+  id: string;
+  publicId: string;
+  fullName: string;
+  status: CandidateStatus | string;
+  category: EmployeeCategory | string;
+  costCenter: string;
+  email?: string | null;
+  roleTitle?: string | null;
+  joinedOn?: string | null;
+  clientId: string | null;
+  clientName: string | null;
+  costProfile: EmployeeCostProfile | null;
+  hasCost: boolean;
+}
+
+export interface FinanceClientRow {
+  id: string;
+  name: string;
+  code: string | null;
+  costCenter: string;
+  isActive: boolean;
+  financeProfile: ClientFinanceProfile | null;
+  hasFinanceProfile: boolean;
+}
+
+export interface FinanceDashboardCategoryRow {
+  key: 'BILLABLE' | 'NON_BILLABLE' | 'BENCH' | string;
+  label: string;
+  headcount: number;
+  operatingCost: number;
+}
+
+export interface FinanceDashboard {
+  headcount: number;
+  withCost: number;
+  missingSalary: number;
+  totalOperatingCost: number;
+  totalMonthlySalary: number;
+  billableHeadcount: number;
+  billableOperatingCost: number;
+  nonBillableHeadcount: number;
+  nonBillableOperatingCost: number;
+  benchHeadcount: number;
+  benchOperatingCost: number;
+  byCategory: FinanceDashboardCategoryRow[];
+  byCostCenter: Array<{
+    costCenter: string;
+    headcount: number;
+    operatingCost: number;
+  }>;
+  totalTaxes: number;
+  totalOtherExpenses: number;
+  clientCount: number;
+  clientsWithProfile: number;
+  missingClientProfile: number;
+  filters?: {
+    costCenter: string;
+    category: string;
+    status: string;
+  };
 }
 
 export interface LookupValue {
@@ -333,6 +440,7 @@ export type DashboardKpiId =
   | 'on-track'
   | 'at-risk'
   | 'escalations'
+  | 'inactive-total'
   | 'released-total'
   | 'total-invoiced'
   | 'draft-invoiced'
@@ -392,6 +500,7 @@ export interface DashboardSummaryRaw {
   onTrackEngagements?: number;
   atRiskEngagements?: number;
   escalations?: number;
+  totalInactiveCandidates?: number;
   totalReleasedCandidates?: number;
   totalInvoiced?: number;
   draftInvoiced?: number;
@@ -406,6 +515,7 @@ export interface DashboardSummaryRaw {
   approvedTimesheetsCount?: number;
   avgUtilizationPct?: number | null;
   avgPaymentTatDays?: number | null;
+  inactiveInMonth?: number;
   releasedInMonth?: number;
   goodClientFeedback?: number;
   missingTimesheetsCount?: number;
@@ -431,7 +541,8 @@ export interface DashboardSummary {
   onTrackEngagements: number;
   atRiskEngagements: number;
   escalations: number;
-  totalReleasedCandidates: number;
+  totalInactiveCandidates: number;
+  totalReleasedCandidates?: number;
   totalInvoiced: number;
   draftInvoiced: number;
   paidAmount: number;
@@ -445,7 +556,8 @@ export interface DashboardSummary {
   approvedTimesheetsCount: number;
   avgUtilizationPct: number | null;
   avgPaymentTatDays: number | null;
-  releasedInMonth: number;
+  inactiveInMonth: number;
+  releasedInMonth?: number;
   goodClientFeedback: number;
   missingTimesheetsCount: number;
   healthBreakdown: {

@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { CandidateStatus, EmployeeCategory } from '@prisma/client';
-import { utcToday } from '../common/dates';
+import { istToday } from '../common/dates';
 
 export const SUPPORT_FUNCTIONS = [
   'HR',
@@ -103,7 +103,7 @@ function resolveSupportFunction(
  */
 export function normalizeEmployeeCategory(
   input: CategoryFieldInput,
-  today: Date = utcToday(),
+  today: Date = istToday(),
 ): NormalizedEmployeeCategory {
   const category = input.category;
   if (!category) {
@@ -117,11 +117,12 @@ export function normalizeEmployeeCategory(
         'A billable employee requires a client',
       );
     }
+    const team = blankToNull(input.team)?.toUpperCase() ?? null;
     return {
       category,
       clientId,
-      team: null,
-      supportFunction: null,
+      team,
+      supportFunction: resolveSupportFunction(team, input.supportFunction),
       salesOwnerUserId: blankToNull(input.salesOwnerUserId),
       benchStartDate: null,
       interviewsScheduledCount: 0,
@@ -209,7 +210,7 @@ export function assertActiveBillable(
 
 export function computeBenchAging(
   benchStartDate: Date | null | undefined,
-  today: Date = utcToday(),
+  today: Date = istToday(),
 ): { days: number; months: number } | null {
   if (!benchStartDate) return null;
   const start = parseDateOnly(benchStartDate);

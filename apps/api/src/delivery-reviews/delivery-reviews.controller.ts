@@ -61,6 +61,6 @@ export class DeliveryReviewsController {
     @Body() dto: UpsertDeliveryReviewDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.reviews.upsert(user.organizationId, dto, user.id);
+    return this.reviews.upsert(user.organizationId, dto, user.id, user);
   }
 }

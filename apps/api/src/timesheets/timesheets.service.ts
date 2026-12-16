@@ -241,6 +241,11 @@ export class TimesheetsService {
         if (existing.organizationId !== organizationId) {
           throw new NotFoundException('Candidate not found');
         }
+        if (existing.approvalStatus === ApprovalStatus.APPROVED) {
+          throw new BadRequestException(
+            'Approved timesheets cannot be edited',
+          );
+        }
         const before = existing;
         const row = await this.prisma.timesheet.update({
           where: { id: existing.id },

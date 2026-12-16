@@ -25,6 +25,8 @@ import {
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import {
   dueTimesheetMonths,
+  istDayAfter,
+  istToday,
   isUuid,
   missingDueTimesheetMonths,
   utcToday,
@@ -33,6 +35,8 @@ import { toNumber } from '../common/prisma-error';
 import {
   CreateBenchFeedbackDto,
   CreateCandidateDto,
+  EndPlacementDto,
+  MarkInactiveDto,
   ReleaseCandidateDto,
   UpdateCandidateDto,
 } from './dto/candidates.dto';
@@ -41,6 +45,46 @@ import {
   normalizeEmployeeCategory,
   type CategoryFieldInput,
 } from './employee-category';
+
+function assertBillablePlacementDates(
+  joinedOn: string | Date | null | undefined,
+  contractEndDate: string | Date | null | undefined,
+) {
+  if (!joinedOn) {
+    throw new BadRequestException(
+      'Client start date is required for billable employees',
+    );
+  }
+  if (!contractEndDate) {
+    throw new BadRequestException(
+      'Contract end date is required for billable employees',
+    );
+  }
+}
+
+function auditSnapshot(candidate: {
+  category?: EmployeeCategory | null;
+  status?: CandidateStatus | null;
+  clientId?: string | null;
+  joinedOn?: Date | null;
+  contractEndDate?: Date | null;
+  benchStartDate?: Date | null;
+  releaseReason?: string | null;
+  team?: string | null;
+  supportFunction?: string | null;
+}) {
+  return {
+    category: candidate.category ?? null,
+    status: candidate.status ?? null,
+    clientId: candidate.clientId ?? null,
+    joinedOn: candidate.joinedOn ?? null,
+    contractEndDate: candidate.contractEndDate ?? null,
+    benchStartDate: candidate.benchStartDate ?? null,
+    releaseReason: candidate.releaseReason ?? null,
+    team: candidate.team ?? null,
+    supportFunction: candidate.supportFunction ?? null,
+  };
+}
 
 const userBrief = { id: true, fullName: true, email: true } as const;
 
@@ -199,6 +243,8 @@ export class CandidatesService {
     ) {
       throw new BadRequestException('Invalid role');
     }
+    await this.reconcileExpiredPlacements(params.user.organizationId);
+
     const ownedClientIds = await resolveOwnedClientIds(this.prisma, params.user);
     const access = candidateAccessWhere(
       params.user.role,
@@ -348,8 +394,15 @@ export class CandidatesService {
   async create(user: CandidateReader, dto: CreateCandidateDto) {
     const organizationId = user.organizationId;
     const costCenter = await assertCostCenterCode(this.prisma, dto.costCenter);
-    const normalized = await this.prepareCategory(user, dto);
+    let category = dto.category;
+    if (dto.clientId && category === EmployeeCategory.BENCH) {
+      category = EmployeeCategory.BILLABLE;
+    }
+    const normalized = await this.prepareCategory(user, { ...dto, category });
     const billable = normalized.category === EmployeeCategory.BILLABLE;
+    if (billable) {
+      assertBillablePlacementDates(dto.joinedOn, dto.contractEndDate);
+    }
     const accountManagerUserId =
       billable && normalized.clientId
         ? await this.resolveRequiredClientOwnerUserId(
@@ -432,10 +485,39 @@ export class CandidatesService {
       idOrPublicId,
       candidateDetailInclude,
     );
-    const category = dto.category ?? before.category;
+    const effectiveStatus = dto.status ?? before.status;
+    const requestedClientId =
+      dto.clientId !== undefined ? dto.clientId : before.clientId;
+    let category = dto.category ?? before.category;
+    // Inactive employees cannot be Billable or hold a client placement.
+    if (effectiveStatus === CandidateStatus.INACTIVE) {
+      if (
+        category === EmployeeCategory.BILLABLE ||
+        (requestedClientId && category !== EmployeeCategory.NON_BILLABLE)
+      ) {
+        throw new BadRequestException(
+          'Inactive employees cannot be billable or assigned to a client',
+        );
+      }
+    }
+    // Assigning a client on Bench auto-places as Billable.
+    if (
+      effectiveStatus === CandidateStatus.ACTIVE &&
+      requestedClientId &&
+      before.category === EmployeeCategory.BENCH
+    ) {
+      category = EmployeeCategory.BILLABLE;
+    }
+    if (
+      effectiveStatus === CandidateStatus.ACTIVE &&
+      requestedClientId &&
+      category === EmployeeCategory.BENCH
+    ) {
+      category = EmployeeCategory.BILLABLE;
+    }
     const normalized = await this.prepareCategory(user, {
       category,
-      clientId: dto.clientId !== undefined ? dto.clientId : before.clientId,
+      clientId: requestedClientId,
       team: dto.team !== undefined ? dto.team : before.team,
       supportFunction:
         dto.supportFunction !== undefined
@@ -465,6 +547,18 @@ export class CandidatesService {
           : before.interviewRemark,
     });
     const billable = normalized.category === EmployeeCategory.BILLABLE;
+    const effectiveJoinedOn =
+      dto.joinedOn !== undefined ? dto.joinedOn : before.joinedOn;
+    const effectiveContractEnd =
+      dto.contractEndDate !== undefined
+        ? dto.contractEndDate
+        : before.contractEndDate;
+    if (billable) {
+      assertBillablePlacementDates(effectiveJoinedOn, effectiveContractEnd);
+    }
+    const movedToBillable =
+      before.category !== EmployeeCategory.BILLABLE &&
+      normalized.category === EmployeeCategory.BILLABLE;
     const data: Prisma.CandidateUncheckedUpdateInput = {
       category: normalized.category,
       clientId: normalized.clientId,
@@ -549,54 +643,328 @@ export class CandidatesService {
     await this.audit.record({
       organizationId,
       actorUserId: user.id,
-      action: 'UPDATE',
+      action: movedToBillable ? 'MOVED_TO_BILLABLE' : 'UPDATE',
       entityType: 'Candidate',
       entityId: candidate.id,
       entityPublicId: candidate.publicId,
-      before,
-      after: candidate,
+      before: movedToBillable ? auditSnapshot(before) : before,
+      after: movedToBillable ? auditSnapshot(candidate) : candidate,
     });
     const missingTimesheetMonths =
       await this.missingTimesheetMonthsForCandidate(candidate);
     return this.serialize(candidate, { missingTimesheetMonths });
   }
 
+  /**
+   * End client placement: stay ACTIVE, move to BENCH.
+   * Route `POST :id/release` keeps this semantics for compatibility.
+   */
+  async endPlacement(
+    user: CandidateReader,
+    idOrPublicId: string,
+    dto: EndPlacementDto | ReleaseCandidateDto = {},
+  ) {
+    const before = await this.loadVisible(
+      user,
+      idOrPublicId,
+      candidateDetailInclude,
+    );
+    if (before.status === CandidateStatus.INACTIVE) {
+      throw new BadRequestException('Employee is inactive');
+    }
+    if (before.category !== EmployeeCategory.BILLABLE) {
+      throw new BadRequestException(
+        'Only billable placements can be ended',
+      );
+    }
+    const reason =
+      ('reason' in dto && dto.reason?.trim()) ||
+      ('releaseReason' in dto && dto.releaseReason?.trim()) ||
+      null;
+    const contractEndDate = dto.contractEndDate
+      ? new Date(dto.contractEndDate)
+      : before.contractEndDate;
+    const candidate = await this.moveToBench({
+      before,
+      organizationId: user.organizationId,
+      actorUserId: user.id,
+      contractEndDate,
+      benchStartDate: istToday(),
+      reason,
+      auditReason: 'END_PLACEMENT',
+    });
+    const missingTimesheetMonths =
+      await this.missingTimesheetMonthsForCandidate(candidate);
+    return this.serialize(candidate, { missingTimesheetMonths });
+  }
+
+  /** @deprecated Use endPlacement — kept for controller compatibility. */
   async release(
     user: CandidateReader,
     idOrPublicId: string,
     dto: ReleaseCandidateDto,
   ) {
-    const before = await this.findOne(user, idOrPublicId);
-    if (before.status === CandidateStatus.RELEASED) {
-      throw new BadRequestException('Candidate is already released');
+    return this.endPlacement(user, idOrPublicId, dto);
+  }
+
+  /** Leave the organization → Inactive. */
+  async markInactive(
+    user: CandidateReader,
+    idOrPublicId: string,
+    dto: MarkInactiveDto = {},
+  ) {
+    const before = await this.loadVisible(
+      user,
+      idOrPublicId,
+      candidateDetailInclude,
+    );
+    if (before.status === CandidateStatus.INACTIVE) {
+      throw new BadRequestException('Employee is already inactive');
     }
-    if (!dto.contractEndDate) {
-      throw new BadRequestException('contractEndDate is required to release');
+    const reason = dto.reason?.trim() || null;
+    const data: Prisma.CandidateUncheckedUpdateInput = {
+      status: CandidateStatus.INACTIVE,
+      releasedAt: istToday(),
+      releasedById: user.id,
+      releaseReason: reason,
+    };
+    // Billable → clear placement (Bench fields) then Inactive — never stay BILLABLE.
+    if (before.category === EmployeeCategory.BILLABLE) {
+      const benchStart = before.benchStartDate ?? istToday();
+      const normalized = normalizeEmployeeCategory(
+        {
+          category: EmployeeCategory.BENCH,
+          team: before.team,
+          supportFunction: before.supportFunction,
+          benchStartDate: benchStart,
+          interviewsScheduledCount: before.interviewsScheduledCount,
+          interviewsClearedCount: before.interviewsClearedCount,
+          interviewRemark: before.interviewRemark,
+        },
+        benchStart,
+      );
+      Object.assign(data, {
+        category: normalized.category,
+        clientId: normalized.clientId,
+        team: normalized.team,
+        supportFunction: normalized.supportFunction,
+        salesOwnerUserId: normalized.salesOwnerUserId,
+        benchStartDate: normalized.benchStartDate,
+        interviewsScheduledCount: normalized.interviewsScheduledCount,
+        interviewsClearedCount: normalized.interviewsClearedCount,
+        interviewRemark: normalized.interviewRemark,
+        roleTitle: null,
+        accountManagerUserId: null,
+        deliveryOwnerUserId: null,
+        clientReportingManager: null,
+        projectAccount: null,
+        workLocation: null,
+        sstReference: null,
+      });
     }
     const candidate = await this.prisma.candidate.update({
       where: { id: before.id },
-      data: {
-        status: CandidateStatus.RELEASED,
-        contractEndDate: new Date(dto.contractEndDate),
-        releasedAt: new Date(),
-        releasedById: user.id,
-        releaseReason: dto.releaseReason?.trim() || null,
-      },
+      data,
       include: candidateDetailInclude,
     });
     await this.audit.record({
       organizationId: user.organizationId,
       actorUserId: user.id,
-      action: 'RELEASE',
+      action: 'MARKED_INACTIVE',
       entityType: 'Candidate',
       entityId: candidate.id,
       entityPublicId: candidate.publicId,
-      before,
-      after: candidate,
+      before: auditSnapshot(before),
+      after: {
+        ...auditSnapshot(candidate),
+        reason,
+      },
     });
     const missingTimesheetMonths =
       await this.missingTimesheetMonthsForCandidate(candidate);
     return this.serialize(candidate, { missingTimesheetMonths });
+  }
+
+  /**
+   * Move ACTIVE+BILLABLE rows whose contractEndDate is before IST today to Bench.
+   * Also clear legacy INACTIVE+BILLABLE so Inactive never stays Billable.
+   * Idempotent; safe to call from cron and lazily from list/dashboard.
+   */
+  async reconcileExpiredPlacements(organizationId?: string): Promise<number> {
+    const today = istToday();
+    const expired = await this.prisma.candidate.findMany({
+      where: {
+        ...(organizationId ? { organizationId } : {}),
+        deletedAt: null,
+        status: CandidateStatus.ACTIVE,
+        category: EmployeeCategory.BILLABLE,
+        contractEndDate: { lt: today, not: null },
+      },
+      include: candidateDetailInclude,
+    });
+    let moved = 0;
+    for (const before of expired) {
+      if (!before.contractEndDate) continue;
+      await this.moveToBench({
+        before,
+        organizationId: before.organizationId,
+        actorUserId: null,
+        contractEndDate: before.contractEndDate,
+        benchStartDate: istDayAfter(before.contractEndDate),
+        reason: 'CONTRACT_ENDED',
+        auditReason: 'CONTRACT_ENDED',
+      });
+      moved += 1;
+    }
+    moved += await this.reconcileInactiveBillable(organizationId);
+    return moved;
+  }
+
+  /** Fix historical Inactive + Billable rows → BENCH fields, stay INACTIVE. */
+  private async reconcileInactiveBillable(
+    organizationId?: string,
+  ): Promise<number> {
+    const stuck = await this.prisma.candidate.findMany({
+      where: {
+        ...(organizationId ? { organizationId } : {}),
+        deletedAt: null,
+        status: CandidateStatus.INACTIVE,
+        category: EmployeeCategory.BILLABLE,
+      },
+      include: candidateDetailInclude,
+    });
+    let fixed = 0;
+    for (const before of stuck) {
+      const benchStart = before.benchStartDate ?? istToday();
+      const normalized = normalizeEmployeeCategory(
+        {
+          category: EmployeeCategory.BENCH,
+          team: before.team,
+          supportFunction: before.supportFunction,
+          benchStartDate: benchStart,
+          interviewsScheduledCount: before.interviewsScheduledCount,
+          interviewsClearedCount: before.interviewsClearedCount,
+          interviewRemark: before.interviewRemark,
+        },
+        benchStart,
+      );
+      const candidate = await this.prisma.candidate.update({
+        where: { id: before.id },
+        data: {
+          status: CandidateStatus.INACTIVE,
+          category: normalized.category,
+          clientId: normalized.clientId,
+          team: normalized.team,
+          supportFunction: normalized.supportFunction,
+          salesOwnerUserId: normalized.salesOwnerUserId,
+          benchStartDate: normalized.benchStartDate,
+          interviewsScheduledCount: normalized.interviewsScheduledCount,
+          interviewsClearedCount: normalized.interviewsClearedCount,
+          interviewRemark: normalized.interviewRemark,
+          roleTitle: null,
+          accountManagerUserId: null,
+          deliveryOwnerUserId: null,
+          clientReportingManager: null,
+          projectAccount: null,
+          workLocation: null,
+          sstReference: null,
+        },
+        include: candidateDetailInclude,
+      });
+      await this.audit.record({
+        organizationId: before.organizationId,
+        actorUserId: null,
+        action: 'MARKED_INACTIVE',
+        entityType: 'Candidate',
+        entityId: candidate.id,
+        entityPublicId: candidate.publicId,
+        before: auditSnapshot(before),
+        after: {
+          ...auditSnapshot(candidate),
+          reason: 'RECONCILE_INACTIVE_BILLABLE',
+        },
+      });
+      fixed += 1;
+    }
+    return fixed;
+  }
+
+  private async moveToBench(params: {
+    before: {
+      id: string;
+      publicId: string;
+      organizationId: string;
+      category: EmployeeCategory;
+      status: CandidateStatus;
+      clientId: string | null;
+      joinedOn: Date | null;
+      contractEndDate: Date | null;
+      benchStartDate: Date | null;
+      releaseReason: string | null;
+      team: string | null;
+      supportFunction: string | null;
+      interviewsScheduledCount: number;
+      interviewsClearedCount: number;
+      interviewRemark: string | null;
+    };
+    organizationId: string;
+    actorUserId: string | null;
+    contractEndDate: Date | null;
+    benchStartDate: Date;
+    reason: string | null;
+    auditReason: string;
+  }) {
+    const normalized = normalizeEmployeeCategory(
+      {
+        category: EmployeeCategory.BENCH,
+        team: params.before.team,
+        supportFunction: params.before.supportFunction,
+        benchStartDate: params.benchStartDate,
+        interviewsScheduledCount: params.before.interviewsScheduledCount,
+        interviewsClearedCount: params.before.interviewsClearedCount,
+        interviewRemark: params.before.interviewRemark,
+      },
+      params.benchStartDate,
+    );
+    const candidate = await this.prisma.candidate.update({
+      where: { id: params.before.id },
+      data: {
+        status: CandidateStatus.ACTIVE,
+        category: normalized.category,
+        clientId: normalized.clientId,
+        team: normalized.team,
+        supportFunction: normalized.supportFunction,
+        salesOwnerUserId: normalized.salesOwnerUserId,
+        benchStartDate: normalized.benchStartDate,
+        interviewsScheduledCount: normalized.interviewsScheduledCount,
+        interviewsClearedCount: normalized.interviewsClearedCount,
+        interviewRemark: normalized.interviewRemark,
+        contractEndDate: params.contractEndDate,
+        roleTitle: null,
+        accountManagerUserId: null,
+        deliveryOwnerUserId: null,
+        clientReportingManager: null,
+        projectAccount: null,
+        workLocation: null,
+        sstReference: null,
+        releaseReason: params.reason,
+      },
+      include: candidateDetailInclude,
+    });
+    await this.audit.record({
+      organizationId: params.organizationId,
+      actorUserId: params.actorUserId,
+      action: 'MOVED_TO_BENCH',
+      entityType: 'Candidate',
+      entityId: candidate.id,
+      entityPublicId: candidate.publicId,
+      before: auditSnapshot(params.before),
+      after: {
+        ...auditSnapshot(candidate),
+        reason: params.auditReason,
+      },
+    });
+    return candidate;
   }
 
   async addBenchFeedback(
@@ -671,13 +1039,27 @@ export class CandidatesService {
         },
         orderBy: { yearMonth: 'desc' },
       }),
-      this.prisma.deliveryReview.findMany({
+      this.prisma.deliveryReviewEmployeeNote.findMany({
         where: {
-          organizationId,
           candidateId: candidate.id,
-          deletedAt: null,
+          deliveryReview: {
+            organizationId,
+            deletedAt: null,
+          },
         },
-        orderBy: { yearMonth: 'desc' },
+        include: {
+          deliveryReview: {
+            select: {
+              id: true,
+              publicId: true,
+              yearMonth: true,
+              engagementHealth: true,
+              clientFeedback: true,
+              client: { select: { id: true, name: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
       }),
     ]);
 
@@ -694,9 +1076,16 @@ export class CandidatesService {
         daysWorked: toNumber(t.daysWorked),
         attendancePct: toNumber(t.attendancePct),
       })),
-      reviews: reviews.map((r) => ({
-        ...r,
-        utilizationPct: toNumber(r.utilizationPct),
+      reviews: reviews.map((n) => ({
+        id: n.deliveryReview.id,
+        publicId: n.deliveryReview.publicId,
+        yearMonth: n.deliveryReview.yearMonth,
+        engagementHealth: n.deliveryReview.engagementHealth,
+        clientFeedback: n.deliveryReview.clientFeedback,
+        noteType: n.noteType,
+        notes: n.notes,
+        utilizationPct: toNumber(n.utilizationPct),
+        client: n.deliveryReview.client,
       })),
     };
   }

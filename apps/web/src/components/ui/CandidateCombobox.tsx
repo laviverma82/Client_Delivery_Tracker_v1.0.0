@@ -17,6 +17,7 @@ export type CandidateComboboxProps = {
   /** Comma-separated or array; when set, overrides status. */
   statuses?: string | string[];
   category?: string;
+  clientId?: string;
   required?: boolean;
   placeholder?: string;
   disabled?: boolean;
@@ -36,6 +37,7 @@ export default function CandidateCombobox({
   status = 'ACTIVE',
   statuses,
   category,
+  clientId,
   required,
   placeholder = 'Search by name or public ID…',
   disabled,
@@ -71,17 +73,26 @@ export default function CandidateCombobox({
   }, [value]);
 
   const { data, isFetching } = useQuery({
-    queryKey: ['candidates', 'combobox', status, statusesParam, category, debounced],
+    queryKey: [
+      'candidates',
+      'combobox',
+      status,
+      statusesParam,
+      category,
+      clientId,
+      debounced,
+    ],
     queryFn: () =>
       candidatesApi.list({
         ...(statusesParam
           ? { statuses: statusesParam }
           : { status }),
         ...(category ? { category } : {}),
+        ...(clientId ? { clientId } : {}),
         q: debounced || undefined,
         pageSize: 12,
       }),
-    enabled: open,
+    enabled: open && (clientId === undefined || Boolean(clientId)),
   });
 
   const items = data?.items ?? [];
@@ -213,9 +224,9 @@ export default function CandidateCombobox({
                 >
                   <span className="text-sm font-medium text-slate-deep">
                     {c.fullName}
-                    {c.status === 'RELEASED' ? (
+                    {c.status === 'INACTIVE' ? (
                       <span className="ml-2 text-xs font-normal text-muted-foreground">
-                        (Released)
+                        (Inactive)
                       </span>
                     ) : null}
                   </span>

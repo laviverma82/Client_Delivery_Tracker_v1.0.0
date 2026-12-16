@@ -10,7 +10,7 @@ import {
   timesheetsApi,
 } from '../lib/api';
 import type { BenchFeedback, BenchFeedbackKind, Candidate } from '../lib/types';
-import { clientFeedbackLabel, formatDate, formatPct } from '../lib/format';
+import { formatDate, formatPct } from '../lib/format';
 import {
   COST_CENTER_OPTIONS,
   EMPLOYEE_TEAM_FALLBACK,
@@ -74,8 +74,8 @@ export default function CandidateDetailPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>('leave');
-  const [releaseOpen, setReleaseOpen] = useState(false);
-  const [effectiveDate, setEffectiveDate] = useState('');
+  const [endPlacementOpen, setEndPlacementOpen] = useState(false);
+  const [inactiveOpen, setInactiveOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -147,23 +147,38 @@ export default function CandidateDetailPage() {
     enabled: Boolean(candidateKey) && tab === 'timeline',
   });
 
-  const releaseMut = useMutation({
+  const endPlacementMut = useMutation({
     mutationFn: () =>
-      candidatesApi.release(candidateKey, {
-        contractEndDate: effectiveDate,
-        releaseReason: reason || undefined,
+      candidatesApi.endPlacement(candidateKey, {
+        reason: reason || undefined,
       }),
-    onSuccess: async (released) => {
-      setReleaseOpen(false);
+    onSuccess: async (updated) => {
+      setEndPlacementOpen(false);
+      setReason('');
       setError(null);
-      const missing = released.missingTimesheetMonths ?? [];
+      const missing = updated.missingTimesheetMonths ?? [];
       if (missing.length) {
         setNotice(
-          `Released. Missing timesheets for ${missing.join(', ')}. Open Timesheets to fill them for invoicing.`,
+          `Moved to Bench. Missing timesheets for ${missing.join(', ')}. Open Timesheets to fill them for invoicing.`,
         );
       } else {
-        setNotice('Employee released successfully.');
+        setNotice('Placement ended — employee is now on Bench.');
       }
+      await qc.invalidateQueries({ queryKey: ['candidates'] });
+    },
+    onError: (err) => setError(apiErrorMessage(err)),
+  });
+
+  const markInactiveMut = useMutation({
+    mutationFn: () =>
+      candidatesApi.markInactive(candidateKey, {
+        reason: reason || undefined,
+      }),
+    onSuccess: async () => {
+      setInactiveOpen(false);
+      setReason('');
+      setError(null);
+      setNotice('Employee marked inactive (left organization).');
       await qc.invalidateQueries({ queryKey: ['candidates'] });
     },
     onError: (err) => setError(apiErrorMessage(err)),
@@ -191,14 +206,16 @@ export default function CandidateDetailPage() {
     onError: (err) => setFeedbackError(apiErrorMessage(err)),
   });
 
-  function onRelease(e: FormEvent) {
+  function onEndPlacement(e: FormEvent) {
     e.preventDefault();
-    if (!effectiveDate) {
-      setError('End date is required to release an employee.');
-      return;
-    }
     setError(null);
-    releaseMut.mutate();
+    endPlacementMut.mutate();
+  }
+
+  function onMarkInactive(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    markInactiveMut.mutate();
   }
 
   if (detailQuery.isLoading) return <Spinner />;
@@ -272,13 +289,32 @@ export default function CandidateDetailPage() {
                 {deleteMut.isPending ? 'Deleting…' : 'Delete'}
               </button>
             )}
+            {canManage &&
+            candidate.status === 'ACTIVE' &&
+            (candidate.category ?? 'BILLABLE') === 'BILLABLE' ? (
+              <button
+                type="button"
+                className={btnSecondary}
+                onClick={() => {
+                  setReason('');
+                  setError(null);
+                  setEndPlacementOpen(true);
+                }}
+              >
+                End placement
+              </button>
+            ) : null}
             {canManage && candidate.status === 'ACTIVE' ? (
               <button
                 type="button"
                 className={btnDanger}
-                onClick={() => setReleaseOpen(true)}
+                onClick={() => {
+                  setReason('');
+                  setError(null);
+                  setInactiveOpen(true);
+                }}
               >
-                Release
+                Mark inactive
               </button>
             ) : null}
           </div>
@@ -618,21 +654,45 @@ export default function CandidateDetailPage() {
       {tab === 'reviews' && (
         <TabTable
           loading={reviewQuery.isLoading}
-          empty="No delivery reviews yet."
-          headers={['ID', 'Month', 'Health', 'Feedback', 'Utilization']}
-          rows={(reviewQuery.data?.items ?? []).map((r) => [
-            <PublicId key="id" value={r.publicId} />,
-            r.yearMonth,
-            <HealthBadge key="h" health={r.engagementHealth} />,
-            clientFeedbackLabel(r.clientFeedback),
-            r.timesheetMissing ? (
-              <span key="m" className="text-xs text-warning">
-                No timesheet
-              </span>
-            ) : (
-              formatPct(r.utilizationPct)
-            ),
-          ])}
+          empty="No employee callouts on client delivery reviews yet."
+          headers={[
+            'Review',
+            'Month',
+            'Client',
+            'Client health',
+            'Callout',
+            'Notes',
+            'Util %',
+          ]}
+          rows={(reviewQuery.data?.items ?? []).flatMap((r) => {
+            const notes =
+              r.employeeNotes?.filter((n) => n.candidateId === candidateKey) ??
+              [];
+            if (notes.length === 0) {
+              return [
+                [
+                  <PublicId key="id" value={r.publicId} />,
+                  r.yearMonth,
+                  r.client?.name ?? '—',
+                  <HealthBadge key="h" health={r.engagementHealth} />,
+                  '—',
+                  '—',
+                  formatPct(r.utilizationPct),
+                ],
+              ];
+            }
+            return notes.map((n, i) => [
+              <PublicId key={`id-${i}`} value={r.publicId} />,
+              r.yearMonth,
+              r.client?.name ?? '—',
+              <HealthBadge key={`h-${i}`} health={r.engagementHealth} />,
+              String(n.noteType) === 'APPRECIATION'
+                ? 'Appreciation'
+                : 'Escalation',
+              n.notes,
+              formatPct(n.utilizationPct ?? r.utilizationPct),
+            ]);
+          })}
         />
       )}
 
@@ -674,37 +734,25 @@ export default function CandidateDetailPage() {
       )}
 
       <Dialog
-        open={releaseOpen}
-        title="Release employee"
+        open={endPlacementOpen}
+        title="End placement"
         onClose={() => {
-          setReleaseOpen(false);
+          setEndPlacementOpen(false);
           setError(null);
         }}
       >
-        <form onSubmit={onRelease} className="space-y-3">
+        <form onSubmit={onEndPlacement} className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            Releasing {candidate.fullName} (
-            <PublicId value={candidate.publicId} />). End date is required.
+            Move {candidate.fullName} (
+            <PublicId value={candidate.publicId} />) to Bench. They stay Active
+            in the organization; client assignment is cleared.
           </p>
           <div>
-            <label className={labelClass} htmlFor="end-date">
-              End date
-            </label>
-            <input
-              id="end-date"
-              type="date"
-              required
-              className={fieldClass}
-              value={effectiveDate}
-              onChange={(e) => setEffectiveDate(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className={labelClass} htmlFor="release-reason">
-              Reason
+            <label className={labelClass} htmlFor="end-placement-reason">
+              Reason (optional)
             </label>
             <textarea
-              id="release-reason"
+              id="end-placement-reason"
               className={fieldClass}
               rows={3}
               value={reason}
@@ -716,16 +764,62 @@ export default function CandidateDetailPage() {
             <button
               type="button"
               className={btnSecondary}
-              onClick={() => setReleaseOpen(false)}
+              onClick={() => setEndPlacementOpen(false)}
             >
               Cancel
             </button>
             <button
               type="submit"
               className={btnPrimary}
-              disabled={releaseMut.isPending || !effectiveDate}
+              disabled={endPlacementMut.isPending}
             >
-              {releaseMut.isPending ? 'Releasing…' : 'Confirm release'}
+              {endPlacementMut.isPending ? 'Moving…' : 'Move to Bench'}
+            </button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={inactiveOpen}
+        title="Mark inactive"
+        onClose={() => {
+          setInactiveOpen(false);
+          setError(null);
+        }}
+      >
+        <form onSubmit={onMarkInactive} className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Mark {candidate.fullName} (
+            <PublicId value={candidate.publicId} />) as Inactive — they have
+            left the organization and will be excluded from Active headcount.
+          </p>
+          <div>
+            <label className={labelClass} htmlFor="inactive-reason">
+              Reason (optional)
+            </label>
+            <textarea
+              id="inactive-reason"
+              className={fieldClass}
+              rows={3}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </div>
+          {error && <Alert tone="error" className="!mb-0">{error}</Alert>}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className={btnSecondary}
+              onClick={() => setInactiveOpen(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className={btnDanger}
+              disabled={markInactiveMut.isPending}
+            >
+              {markInactiveMut.isPending ? 'Saving…' : 'Mark inactive'}
             </button>
           </div>
         </form>

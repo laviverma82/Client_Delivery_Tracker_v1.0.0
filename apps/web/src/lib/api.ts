@@ -6,6 +6,9 @@ import type {
   DashboardSummaryRaw,
   DashboardKpiDetail,
   DeliveryReview,
+  FinanceClientRow,
+  FinanceDashboard,
+  FinanceEmployeeRow,
   Invoice,
   Leave,
   LookupValue,
@@ -142,10 +145,17 @@ export const candidatesApi = {
     postOne<Candidate>('/candidates', body),
   update: (id: string, body: Record<string, unknown>) =>
     patchOne<Candidate>(`/candidates/${id}`, body),
+  endPlacement: (
+    id: string,
+    body?: { contractEndDate?: string; reason?: string },
+  ) => postOne<Candidate>(`/candidates/${id}/end-placement`, body ?? {}),
+  /** @deprecated Prefer endPlacement — moves to Active + Bench. */
   release: (
     id: string,
-    body: { contractEndDate: string; releaseReason?: string },
-  ) => postOne<Candidate>(`/candidates/${id}/release`, body),
+    body?: { contractEndDate?: string; releaseReason?: string; reason?: string },
+  ) => postOne<Candidate>(`/candidates/${id}/release`, body ?? {}),
+  markInactive: (id: string, body?: { reason?: string }) =>
+    postOne<Candidate>(`/candidates/${id}/mark-inactive`, body ?? {}),
   remove: (id: string) => deleteOne(`/candidates/${id}`),
   addBenchFeedback: (
     id: string,
@@ -195,12 +205,45 @@ export const invoicesApi = {
     }),
 };
 
+export const financeApi = {
+  dashboard: (
+    params?: CostCenterParams & { category?: string; status?: string },
+  ) => getOne<FinanceDashboard>('/finance/dashboard', params),
+  listEmployees: (params?: Record<string, unknown> & CostCenterParams) =>
+    getList<FinanceEmployeeRow>('/finance/employees', params),
+  getEmployee: (id: string) =>
+    getOne<FinanceEmployeeRow>(`/finance/employees/${id}`),
+  upsertEmployeeCost: (
+    id: string,
+    body: {
+      monthlySalary?: number;
+      currency?: string;
+      effectiveFrom: string;
+      notes?: string | null;
+    },
+  ) => putOne<FinanceEmployeeRow>(`/finance/employees/${id}/cost`, body),
+  listClients: (params?: Record<string, unknown> & CostCenterParams) =>
+    getList<FinanceClientRow>('/finance/clients', params),
+  getClient: (id: string) =>
+    getOne<FinanceClientRow>(`/finance/clients/${id}`),
+  upsertClientFinance: (
+    id: string,
+    body: {
+      legalBillingName?: string | null;
+      taxes?: number;
+      otherExpenses?: number;
+      notes?: string | null;
+    },
+  ) => putOne<FinanceClientRow>(`/finance/clients/${id}/finance`, body),
+};
+
 export const deliveryReviewsApi = {
   list: (params?: Record<string, unknown> & CostCenterParams) =>
     getList<DeliveryReview>('/delivery-reviews', params),
+  get: (id: string) => getOne<DeliveryReview>(`/delivery-reviews/${id}`),
   upsert: (body: Record<string, unknown>) =>
     putOne<DeliveryReview>('/delivery-reviews', body),
-};
+}
 
 export const usersApi = {
   list: (params?: Record<string, unknown>) => getList<UserRow>('/users', params),

@@ -325,15 +325,35 @@ export class UpdateCandidateDto {
   status?: CandidateStatus;
 }
 
-export class ReleaseCandidateDto {
-  @ApiProperty()
+/** End client placement → Active + Bench. */
+export class EndPlacementDto {
+  @ApiPropertyOptional({
+    description: 'Optional override; existing contract end date is kept when omitted',
+  })
+  @IsOptional()
   @IsDateString()
-  contractEndDate!: string;
+  contractEndDate?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  reason?: string;
+}
+
+/** @deprecated Prefer EndPlacementDto; kept for route compatibility. */
+export class ReleaseCandidateDto extends EndPlacementDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   releaseReason?: string;
+}
+
+/** Leave the organization → Inactive. */
+export class MarkInactiveDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  reason?: string;
 }
 
 export class CreateBenchFeedbackDto {

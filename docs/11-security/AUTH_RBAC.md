@@ -27,9 +27,10 @@ Local accounts with JWT access + refresh. SSO/OIDC and fine-grained ABAC remain 
 
 | Role | Intent |
 |------|--------|
-| `ADMIN` | Full control: users, lookups, audit, import, all domain |
-| `DELIVERY_OWNER` | Delivery ops: employees, clients, timesheet entry, delivery reviews, generate invoices, dashboard |
-| `ACCOUNT_OWNER` | Approvals: leave/timesheet approve/reject, invoice review (approve/send/paid/reject), dashboard |
+| `ADMIN` | Full control: users, lookups, audit, import, all domain + Finance oversight |
+| `DELIVERY_OWNER` | Delivery ops: employees, clients (create/edit), timesheet entry, delivery reviews, generate invoices, dashboard |
+| `ACCOUNT_OWNER` | Approvals: leave/timesheet approve/reject, invoice review (approve/send/paid/reject), clients (create/edit; no delete), dashboard |
+| `FINANCE_OWNER` | Org finance only: employee CTC / cost profiles and client finance master data; Finance-only shell (no invoices or bill-out rates) |
 
 > **Naming note:** UI may say Delivery Manager / Account Manager. API and database enums are `DELIVERY_OWNER` / `ACCOUNT_OWNER`. Bench feedback kinds still use `DELIVERY_MANAGER` / `ACCOUNT_OWNER` as timeline labels.
 

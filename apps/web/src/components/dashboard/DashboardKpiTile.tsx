@@ -41,25 +41,24 @@ function AnimatedValue({
 export type DashboardKpiTileProps = {
   label: string;
   value: number | string;
+  /** Short explanation shown on the info icon tooltip. */
+  info?: string;
   hint?: string;
   icon: ReactNode;
   accent?: string;
   formatValue?: (n: number) => string;
   onClick?: () => void;
-  onDownload?: () => void;
-  downloading?: boolean;
 };
 
 export default function DashboardKpiTile({
   label,
   value,
+  info,
   hint,
   icon,
   accent = 'from-primary/40 via-primary to-primary/40',
   formatValue,
   onClick,
-  onDownload,
-  downloading = false,
 }: DashboardKpiTileProps) {
   const prefersReducedMotion = useReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
@@ -99,9 +98,8 @@ export default function DashboardKpiTile({
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
           {icon}
         </div>
-        {onDownload ? (
-          <span className="h-8 w-[5.5rem] shrink-0" aria-hidden />
-        ) : null}
+        {/* Reserve space so the absolute info control does not cover the label. */}
+        {info ? <span className="h-7 w-7 shrink-0" aria-hidden /> : null}
       </div>
       <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {label}
@@ -122,19 +120,27 @@ export default function DashboardKpiTile({
     </motion.div>
   );
 
-  const downloadButton = onDownload ? (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!downloading) onDownload();
-      }}
-      disabled={downloading}
-      className="absolute right-3 top-3 z-10 rounded-lg border border-border/80 bg-card/95 px-2.5 py-1.5 text-[0.6875rem] font-semibold text-foreground shadow-sm transition hover:border-primary/40 hover:bg-primary/5 hover:text-primary disabled:cursor-wait disabled:opacity-70"
-    >
-      {downloading ? 'Downloading…' : 'Download'}
-    </button>
+  const infoControl = info ? (
+    <span className="group absolute right-3 top-3 z-20">
+      <button
+        type="button"
+        aria-label={`About ${label}`}
+        title={info}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-border/80 bg-card/95 text-xs font-bold text-muted-foreground shadow-sm transition hover:border-primary/40 hover:bg-primary/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        i
+      </button>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute right-0 top-full z-30 mt-1.5 hidden w-56 rounded-lg border border-border bg-card px-2.5 py-2 text-left text-[0.6875rem] font-normal normal-case leading-snug tracking-normal text-foreground shadow-md group-hover:block group-focus-within:block"
+      >
+        {info}
+      </span>
+    </span>
   ) : null;
 
   if (onClick) {
@@ -150,7 +156,7 @@ export default function DashboardKpiTile({
         >
           {inner}
         </motion.button>
-        {downloadButton}
+        {infoControl}
       </div>
     );
   }
@@ -158,7 +164,7 @@ export default function DashboardKpiTile({
   return (
     <div className="relative h-full">
       {inner}
-      {downloadButton}
+      {infoControl}
     </div>
   );
 }

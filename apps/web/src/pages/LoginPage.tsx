@@ -284,18 +284,19 @@ export default function LoginPage() {
           initial={prefersReducedMotion ? false : 'hidden'}
           animate="visible"
         >
-          <motion.div variants={fadeUp}>
+          <motion.div variants={fadeUp} className="flex justify-center">
             <BrandLogo
               organization="cdt"
               tone="dark"
               showTagline
-              imgClassName="h-16 w-auto max-w-[22.5rem] object-contain object-left sm:h-20 lg:h-24 lg:max-w-[26.25rem]"
+              className="items-center text-center"
+              imgClassName="mx-auto h-28 w-28 bg-transparent object-contain sm:h-32 sm:w-32 lg:h-36 lg:w-36"
             />
           </motion.div>
           <motion.p
             variants={fadeUp}
             id="login-brand-heading"
-            className="mt-6 max-w-md text-base leading-relaxed text-white/75 sm:text-lg"
+            className="mt-6 max-w-md text-center text-base leading-relaxed text-white/75 sm:mx-auto sm:text-lg lg:mx-0 lg:text-left"
           >
             {company.name} post-placement delivery control—presence, time,
             and engagement health in one ops console.
@@ -350,8 +351,14 @@ export default function LoginPage() {
           }
           {...motionProps}
         >
-          <div className="mb-8 lg:hidden">
-            <BrandLogo organization="cdt" tone="light" showTagline />
+          <div className="mb-8 flex justify-center lg:hidden">
+            <BrandLogo
+              organization="cdt"
+              tone="light"
+              showTagline
+              className="items-center text-center"
+              imgClassName="mx-auto h-20 w-20 bg-transparent object-contain"
+            />
           </div>
 
           <motion.p
@@ -379,12 +386,15 @@ export default function LoginPage() {
               className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-primary/5 blur-2xl"
             />
 
-            <motion.div variants={formItem} className="relative flex gap-4">
+            <motion.div
+              variants={formItem}
+              className="relative flex flex-col items-center gap-3 text-center"
+            >
               <BrandLogo
                 organization="cdt"
                 variant="mark"
                 tone="light"
-                markClassName="h-11 w-11 shrink-0"
+                markClassName="mx-auto h-16 w-16 shrink-0 bg-transparent"
               />
               <div>
                 <h1 className="font-display text-2xl font-semibold text-slate-deep">

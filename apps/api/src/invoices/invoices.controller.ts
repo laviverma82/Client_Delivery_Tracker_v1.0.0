@@ -62,7 +62,7 @@ export class InvoicesController {
   }
 
   @Post(':id/approve')
-  @Roles(Role.ADMIN, Role.ACCOUNT_OWNER)
+  @Roles(Role.ADMIN, Role.ACCOUNT_OWNER, Role.DELIVERY_OWNER)
   approve(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
@@ -71,7 +71,7 @@ export class InvoicesController {
   }
 
   @Post(':id/send')
-  @Roles(Role.ADMIN, Role.ACCOUNT_OWNER)
+  @Roles(Role.ADMIN, Role.ACCOUNT_OWNER, Role.FINANCE_OWNER)
   send(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
@@ -80,7 +80,7 @@ export class InvoicesController {
   }
 
   @Post(':id/mark-paid')
-  @Roles(Role.ADMIN, Role.ACCOUNT_OWNER)
+  @Roles(Role.ADMIN, Role.ACCOUNT_OWNER, Role.FINANCE_OWNER)
   markPaid(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
@@ -88,8 +88,14 @@ export class InvoicesController {
     return this.invoices.markPaid(user, id);
   }
 
+  /** Draft reject: ADM/AO/DO. Post-approve reject: ADM/AO/FO (enforced in service). */
   @Post(':id/reject')
-  @Roles(Role.ADMIN, Role.ACCOUNT_OWNER)
+  @Roles(
+    Role.ADMIN,
+    Role.ACCOUNT_OWNER,
+    Role.DELIVERY_OWNER,
+    Role.FINANCE_OWNER,
+  )
   reject(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RejectInvoiceDto,

@@ -5,6 +5,7 @@ import {
   CandidateStatus,
   ClientFeedback,
   ClientOwnershipRole,
+  DeliveryReviewNoteType,
   EmployeeCategory,
   EngagementHealth,
   InvoiceStatus,
@@ -262,7 +263,7 @@ async function seedDemoPortfolio(
       clientCode: 'ACME',
       fullName: 'Farhan Ali',
       roleTitle: 'Full Stack Developer',
-      status: CandidateStatus.RELEASED,
+      status: CandidateStatus.INACTIVE,
       releasedThisMonth: true,
       releaseReason: 'PROJECT_END',
       workLocation: 'ONSITE',
@@ -352,7 +353,7 @@ async function seedDemoPortfolio(
       clientCode: 'INITECH',
       fullName: 'Noah Brooks',
       roleTitle: 'Support Engineer',
-      status: CandidateStatus.RELEASED,
+      status: CandidateStatus.INACTIVE,
       releasedThisMonth: true,
       releaseReason: 'CLIENT_REQUEST',
       workLocation: 'HYBRID',
@@ -463,7 +464,7 @@ async function seedDemoPortfolio(
       clientCode: 'WAYNE',
       fullName: 'Xavier Diaz',
       roleTitle: 'SQL Developer',
-      status: CandidateStatus.RELEASED,
+      status: CandidateStatus.INACTIVE,
       releasedThisMonth: true,
       releaseReason: 'OTHER',
       workLocation: 'REMOTE',
@@ -722,7 +723,7 @@ async function seedDemoPortfolio(
     }
 
     const releasedAt =
-      spec.status === CandidateStatus.RELEASED && spec.releasedThisMonth
+      spec.status === CandidateStatus.INACTIVE && spec.releasedThisMonth
         ? addDays(periodStart, 10)
         : null;
 
@@ -1020,95 +1021,236 @@ async function seedDemoPortfolio(
       }
     }
 
-    if (
-      spec.review &&
-      spec.status === CandidateStatus.ACTIVE &&
-      category === EmployeeCategory.BILLABLE
-    ) {
-      const publicId = formatPublicId('DEL', delSeq++);
-      const data = {
-        organizationId,
-        candidateId: candidate.id,
-        yearMonth: month,
-        reviewDate: addDays(periodStart, 20),
-        utilizationPct: spec.utilization ?? null,
-        timesheetMissing: spec.timesheet === 'none',
-        clientFeedback: spec.review.feedback,
-        engagementHealth: spec.review.health,
-        escalationNotes:
-          spec.review.health === EngagementHealth.ESCALATED
-            ? 'Client raised quality concerns; weekly check-ins scheduled.'
-            : null,
-        reviewerId: users.dm.id,
-        deletedAt: null,
-      };
+  }
 
-      const byPair = await prisma.deliveryReview.findUnique({
-        where: {
-          candidateId_yearMonth: {
-            candidateId: candidate.id,
-            yearMonth: month,
-          },
+  // Client-month delivery reviews (one per client); employee specs become callouts.
+  const healthRank: Record<EngagementHealth, number> = {
+    [EngagementHealth.ON_TRACK]: 1,
+    [EngagementHealth.AT_RISK]: 2,
+    [EngagementHealth.ESCALATED]: 3,
+  };
+  const feedbackRank: Record<ClientFeedback, number> = {
+    [ClientFeedback.GOOD]: 1,
+    [ClientFeedback.AVERAGE]: 2,
+    [ClientFeedback.POOR]: 3,
+  };
+
+  type ClientReviewAgg = {
+    clientId: string;
+    health: EngagementHealth;
+    feedback: ClientFeedback;
+    skipPrevReview: boolean;
+    utilSum: number;
+    utilCount: number;
+    timesheetMissing: boolean;
+    notes: {
+      candidateId: string;
+      noteType: DeliveryReviewNoteType;
+      notes: string;
+      utilizationPct: number | null;
+    }[];
+  };
+
+  const reviewByClient = new Map<string, ClientReviewAgg>();
+
+  for (const spec of specs) {
+    const category = spec.category ?? EmployeeCategory.BILLABLE;
+    if (category !== EmployeeCategory.BILLABLE || !spec.clientCode) continue;
+    if (spec.status !== CandidateStatus.ACTIVE) continue;
+    const client = clientByCode.get(spec.clientCode);
+    if (!client) continue;
+
+    const candidate = await prisma.candidate.findUnique({
+      where: {
+        organizationId_publicId: {
+          organizationId,
+          publicId: spec.publicId,
         },
-      });
-      const byPublicId = await prisma.deliveryReview.findUnique({
-        where: { organizationId_publicId: { organizationId, publicId } },
-      });
+      },
+      select: { id: true },
+    });
+    if (!candidate) continue;
 
-      if (byPair) {
-        await prisma.deliveryReview.update({ where: { id: byPair.id }, data });
-      } else if (byPublicId) {
-        await prisma.deliveryReview.update({
-          where: { id: byPublicId.id },
-          data: { ...data, publicId },
-        });
-      } else {
-        await prisma.deliveryReview.create({ data: { ...data, publicId } });
-      }
+    let agg = reviewByClient.get(client.id);
+    if (!agg) {
+      agg = {
+        clientId: client.id,
+        health: EngagementHealth.ON_TRACK,
+        feedback: ClientFeedback.GOOD,
+        skipPrevReview: false,
+        utilSum: 0,
+        utilCount: 0,
+        timesheetMissing: false,
+        notes: [],
+      };
+      reviewByClient.set(client.id, agg);
     }
 
-    // Previous-month review for most actives (so overdue alert only fires for skipPrevReview)
-    if (
-      spec.status === CandidateStatus.ACTIVE &&
-      !spec.skipPrevReview &&
-      category === EmployeeCategory.BILLABLE
-    ) {
-      const publicId = formatPublicId('DEL', delSeq++);
-      const data = {
+    if (spec.skipPrevReview) agg.skipPrevReview = true;
+    if (spec.timesheet === 'none') agg.timesheetMissing = true;
+    if (spec.utilization != null) {
+      agg.utilSum += spec.utilization;
+      agg.utilCount += 1;
+    }
+
+    if (spec.review) {
+      if (healthRank[spec.review.health] > healthRank[agg.health]) {
+        agg.health = spec.review.health;
+      }
+      if (feedbackRank[spec.review.feedback] > feedbackRank[agg.feedback]) {
+        agg.feedback = spec.review.feedback;
+      }
+      if (
+        spec.review.health === EngagementHealth.AT_RISK ||
+        spec.review.health === EngagementHealth.ESCALATED
+      ) {
+        agg.notes.push({
+          candidateId: candidate.id,
+          noteType: DeliveryReviewNoteType.ESCALATION,
+          notes:
+            spec.review.health === EngagementHealth.ESCALATED
+              ? `Escalation for ${spec.fullName}: client raised quality concerns; weekly check-ins scheduled.`
+              : `At-risk note for ${spec.fullName}: monitor delivery closely this month.`,
+          utilizationPct: spec.utilization ?? null,
+        });
+      } else if (spec.review.feedback === ClientFeedback.GOOD) {
+        agg.notes.push({
+          candidateId: candidate.id,
+          noteType: DeliveryReviewNoteType.APPRECIATION,
+          notes: `Appreciation for ${spec.fullName}: strong client feedback this month.`,
+          utilizationPct: spec.utilization ?? null,
+        });
+      }
+    }
+  }
+
+  async function upsertClientReview(params: {
+    clientId: string;
+    yearMonth: string;
+    reviewDate: Date;
+    health: EngagementHealth;
+    feedback: ClientFeedback;
+    utilizationPct: number | null;
+    timesheetMissing: boolean;
+    escalationNotes: string | null;
+    notes: ClientReviewAgg['notes'];
+  }) {
+    const publicId = formatPublicId('DEL', delSeq++);
+    const { periodStart: reviewPeriodStart, periodEnd: reviewPeriodEnd } =
+      periodBounds(params.yearMonth);
+    const data = {
+      organizationId,
+      clientId: params.clientId,
+      yearMonth: params.yearMonth,
+      periodStart: reviewPeriodStart,
+      periodEnd: reviewPeriodEnd,
+      reviewDate: params.reviewDate,
+      utilizationPct: params.utilizationPct,
+      timesheetMissing: params.timesheetMissing,
+      clientFeedback: params.feedback,
+      engagementHealth: params.health,
+      escalationNotes: params.escalationNotes,
+      reviewerId: users.dm.id,
+      deletedAt: null,
+    };
+
+    const existing = await prisma.deliveryReview.findFirst({
+      where: {
         organizationId,
-        candidateId: candidate.id,
+        clientId: params.clientId,
+        yearMonth: params.yearMonth,
+        deletedAt: null,
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    const byPublicId = await prisma.deliveryReview.findUnique({
+      where: { organizationId_publicId: { organizationId, publicId } },
+    });
+
+    let reviewId: string;
+    if (existing) {
+      await prisma.deliveryReview.update({ where: { id: existing.id }, data });
+      reviewId = existing.id;
+    } else if (byPublicId) {
+      await prisma.deliveryReview.update({
+        where: { id: byPublicId.id },
+        data: { ...data, publicId },
+      });
+      reviewId = byPublicId.id;
+    } else {
+      const created = await prisma.deliveryReview.create({
+        data: { ...data, publicId },
+      });
+      reviewId = created.id;
+    }
+
+    await prisma.deliveryReviewEmployeeNote.deleteMany({
+      where: { deliveryReviewId: reviewId },
+    });
+    if (params.notes.length > 0) {
+      // One note per employee; keep first if duplicates.
+      const seen = new Set<string>();
+      for (const n of params.notes) {
+        if (seen.has(n.candidateId)) continue;
+        seen.add(n.candidateId);
+        await prisma.deliveryReviewEmployeeNote.create({
+          data: {
+            deliveryReviewId: reviewId,
+            candidateId: n.candidateId,
+            noteType: n.noteType,
+            notes: n.notes,
+            utilizationPct: n.utilizationPct,
+          },
+        });
+      }
+    }
+  }
+
+  for (const agg of reviewByClient.values()) {
+    const hasCurrentReview = specs.some((s) => {
+      const client = s.clientCode ? clientByCode.get(s.clientCode) : null;
+      return (
+        client?.id === agg.clientId &&
+        s.status === CandidateStatus.ACTIVE &&
+        (s.category ?? EmployeeCategory.BILLABLE) === EmployeeCategory.BILLABLE &&
+        !!s.review
+      );
+    });
+
+    if (hasCurrentReview) {
+      await upsertClientReview({
+        clientId: agg.clientId,
+        yearMonth: month,
+        reviewDate: addDays(periodStart, 20),
+        health: agg.health,
+        feedback: agg.feedback,
+        utilizationPct:
+          agg.utilCount > 0
+            ? Math.round((agg.utilSum / agg.utilCount) * 100) / 100
+            : null,
+        timesheetMissing: agg.timesheetMissing,
+        escalationNotes:
+          agg.health === EngagementHealth.AT_RISK ||
+          agg.health === EngagementHealth.ESCALATED
+            ? 'Client engagement needs attention; see employee callouts.'
+            : null,
+        notes: agg.notes,
+      });
+    }
+
+    // Previous-month review unless any active billable marked skipPrevReview
+    if (!agg.skipPrevReview) {
+      await upsertClientReview({
+        clientId: agg.clientId,
         yearMonth: prevMonth,
         reviewDate: addDays(prevBounds.periodStart, 18),
-        utilizationPct: spec.utilization ?? 90,
+        health: EngagementHealth.ON_TRACK,
+        feedback: ClientFeedback.GOOD,
+        utilizationPct: 90,
         timesheetMissing: false,
-        clientFeedback: ClientFeedback.GOOD,
-        engagementHealth: EngagementHealth.ON_TRACK,
-        reviewerId: users.dm.id,
-        deletedAt: null,
-      };
-
-      const byPair = await prisma.deliveryReview.findUnique({
-        where: {
-          candidateId_yearMonth: {
-            candidateId: candidate.id,
-            yearMonth: prevMonth,
-          },
-        },
+        escalationNotes: null,
+        notes: [],
       });
-      const byPublicId = await prisma.deliveryReview.findUnique({
-        where: { organizationId_publicId: { organizationId, publicId } },
-      });
-
-      if (byPair) {
-        await prisma.deliveryReview.update({ where: { id: byPair.id }, data });
-      } else if (byPublicId) {
-        await prisma.deliveryReview.update({
-          where: { id: byPublicId.id },
-          data: { ...data, publicId },
-        });
-      } else {
-        await prisma.deliveryReview.create({ data: { ...data, publicId } });
-      }
     }
   }
 
