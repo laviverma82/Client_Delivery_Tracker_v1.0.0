@@ -217,6 +217,7 @@ export const financeApi = {
     id: string,
     body: {
       monthlySalary?: number;
+      operatingCost?: number;
       currency?: string;
       effectiveFrom: string;
       notes?: string | null;
