@@ -89,6 +89,26 @@ export class UpsertDeliveryReviewDto {
   @MinLength(1)
   escalationNotes?: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  newPosition?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  areaToExplore?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  rampdown?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  closure?: string;
+
   @ApiPropertyOptional({ type: [DeliveryReviewEmployeeNoteDto] })
   @IsOptional()
   @IsArray()

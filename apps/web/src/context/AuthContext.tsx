@@ -7,19 +7,20 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, setAuthToken } from '../lib/api';
-import { type OrganizationId } from '../lib/organizations';
-
-type AuthUser = {
-  id: string;
-  email: string;
-  fullName: string;
-  role: string;
-  organizationId?: string;
-  organizationSlug?: OrganizationId;
-  /** null = ADMIN (all clients); string[] = owned client IDs */
-  ownedClientIds?: string[] | null;
-};
+import { api, registerAuthCallbacks, setAuthToken } from '../lib/api';
+import {
+  ACCESS_KEY,
+  REFRESH_KEY,
+  USER_KEY,
+  clearSession,
+  readAccessToken,
+  readRefreshToken,
+  readStoredUser,
+  writeSession,
+  writeStoredUser,
+  type AuthSession,
+  type AuthUser,
+} from '../lib/authStorage';
 
 type AuthContextValue = {
   accessToken: string | null;
@@ -31,32 +32,56 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const ACCESS_KEY = 'cdt_access_token';
-const REFRESH_KEY = 'cdt_refresh_token';
-const USER_KEY = 'cdt_user';
-const ORG_KEY = 'cdt_organization';
-
-function readStoredUser(): AuthUser | null {
-  try {
-    const raw = sessionStorage.getItem(USER_KEY);
-    return raw ? (JSON.parse(raw) as AuthUser) : null;
-  } catch {
-    return null;
-  }
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [accessToken, setAccessToken] = useState<string | null>(
-    () => sessionStorage.getItem(ACCESS_KEY),
-  );
-  const [refreshToken, setRefreshToken] = useState<string | null>(
-    () => sessionStorage.getItem(REFRESH_KEY),
+  const [accessToken, setAccessToken] = useState<string | null>(() => {
+    const token = readAccessToken();
+    setAuthToken(token);
+    return token;
+  });
+  const [refreshToken, setRefreshToken] = useState<string | null>(() =>
+    readRefreshToken(),
   );
   const [user, setUser] = useState<AuthUser | null>(() => readStoredUser());
 
   useEffect(() => {
     setAuthToken(accessToken);
   }, [accessToken]);
+
+  useEffect(() => {
+    return registerAuthCallbacks({
+      onTokensRefreshed: (session: AuthSession) => {
+        setAccessToken(session.accessToken);
+        setRefreshToken(session.refreshToken);
+        setUser(session.user);
+      },
+      onSessionExpired: () => {
+        setAccessToken(null);
+        setRefreshToken(null);
+        setUser(null);
+      },
+    });
+  }, []);
+
+  // Stay in sync across browser tabs when another tab logs in, refreshes, or logs out.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (
+        e.key !== null &&
+        e.key !== ACCESS_KEY &&
+        e.key !== REFRESH_KEY &&
+        e.key !== USER_KEY
+      ) {
+        return;
+      }
+      const nextAccess = readAccessToken();
+      setAuthToken(nextAccess);
+      setAccessToken(nextAccess);
+      setRefreshToken(readRefreshToken());
+      setUser(readStoredUser());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   useEffect(() => {
     if (!accessToken) return;
@@ -66,10 +91,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then(({ data }) => {
         if (cancelled) return;
         setUser(data);
-        sessionStorage.setItem(USER_KEY, JSON.stringify(data));
+        writeStoredUser(data);
       })
       .catch(() => {
-        /* keep stored user if /me fails */
+        /* 401 refresh & expiry are handled by api response interceptor */
       });
     return () => {
       cancelled = true;
@@ -77,31 +102,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [accessToken]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const { data } = await api.post<{
-      accessToken: string;
-      refreshToken: string;
-      user: AuthUser;
-    }>('/auth/login', { email, password });
+    const { data } = await api.post<AuthSession>('/auth/login', {
+      email,
+      password,
+    });
 
-    sessionStorage.setItem(ACCESS_KEY, data.accessToken);
-    sessionStorage.setItem(REFRESH_KEY, data.refreshToken);
-    sessionStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    writeSession(data);
+    setAuthToken(data.accessToken);
     setAccessToken(data.accessToken);
     setRefreshToken(data.refreshToken);
     setUser(data.user);
   }, []);
 
   const logout = useCallback(async () => {
-    const rt = sessionStorage.getItem(REFRESH_KEY);
+    const rt = readRefreshToken();
     try {
       if (rt) await api.post('/auth/logout', { refreshToken: rt });
     } catch {
       // ignore logout network errors
     }
-    sessionStorage.removeItem(ACCESS_KEY);
-    sessionStorage.removeItem(REFRESH_KEY);
-    sessionStorage.removeItem(USER_KEY);
-    sessionStorage.removeItem(ORG_KEY);
+    clearSession();
+    setAuthToken(null);
     setAccessToken(null);
     setRefreshToken(null);
     setUser(null);

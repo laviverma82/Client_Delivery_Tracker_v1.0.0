@@ -24,8 +24,15 @@ import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
 import CandidateCombobox from '../components/ui/CandidateCombobox';
+import RevertStatusDialog from '../components/ui/RevertStatusDialog';
 import { DetailField, DetailGrid, clickableRowClass } from '../components/ui/DetailGrid';
 import BulkFillTimesheetsDialog from '../components/timesheets/BulkFillTimesheetsDialog';
+
+const TIMESHEET_STATUS_OPTIONS = [
+  { value: 'PENDING', label: 'Pending' },
+  { value: 'APPROVED', label: 'Approved' },
+  { value: 'REJECTED', label: 'Rejected' },
+];
 import {
   btnPrimary,
   btnSecondary,
@@ -123,6 +130,7 @@ export default function TimesheetsPage() {
   const { user } = useAuth();
   const { costCenterParam } = useCostCenter();
   const qc = useQueryClient();
+  const isAdmin = user?.role === 'ADMIN';
   const [yearMonthFilter, setYearMonthFilter] = useState(currentYearMonth());
   const [status, setStatus] = useState('');
   const [clientId, setClientId] = useState('');
@@ -133,6 +141,8 @@ export default function TimesheetsPage() {
   const [selectedTimesheet, setSelectedTimesheet] = useState<Timesheet | null>(
     null,
   );
+  const [revertTarget, setRevertTarget] = useState<Timesheet | null>(null);
+  const [revertError, setRevertError] = useState<string | null>(null);
   const [form, setForm] = useState<TimesheetForm>(emptyForm);
   const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(
     null,
@@ -140,6 +150,28 @@ export default function TimesheetsPage() {
   const [daysWorkedTouched, setDaysWorkedTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const prefillKeyRef = useRef('');
+
+  const revertMut = useMutation({
+    mutationFn: ({
+      id,
+      status: nextStatus,
+      reason,
+    }: {
+      id: string;
+      status: string;
+      reason?: string;
+    }) => timesheetsApi.revertStatus(id, { status: nextStatus, reason }),
+    onSuccess: async () => {
+      setRevertTarget(null);
+      setRevertError(null);
+      setSelectedTimesheet(null);
+      await qc.invalidateQueries({ queryKey: ['timesheets'] });
+      await qc.invalidateQueries({ queryKey: ['invoices'] });
+      await qc.invalidateQueries({ queryKey: ['approvals'] });
+      await qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err) => setRevertError(apiErrorMessage(err)),
+  });
 
   const listQuery = useQuery({
     queryKey: [
@@ -503,6 +535,7 @@ export default function TimesheetsPage() {
                   <th className={thClass}>Month</th>
                   <th className={thClass}>Attendance %</th>
                   <th className={thClass}>Status</th>
+                  {isAdmin && <th className={thClass}>Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -531,6 +564,23 @@ export default function TimesheetsPage() {
                     <td className={tdClass}>
                       <StatusPill status={t.status ?? t.approvalStatus} />
                     </td>
+                    {isAdmin && (
+                      <td
+                        className={tdClass}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          className={btnSecondary}
+                          onClick={() => {
+                            setRevertError(null);
+                            setRevertTarget(t);
+                          }}
+                        >
+                          Revert
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -632,6 +682,20 @@ export default function TimesheetsPage() {
                   <PublicId value={invoiceByTimesheetId.get(selectedTimesheet.id)} />
                 </span>
               )}
+              {isAdmin && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    const row = selectedTimesheet;
+                    setSelectedTimesheet(null);
+                    setRevertError(null);
+                    setRevertTarget(row);
+                  }}
+                >
+                  Revert status
+                </Button>
+              )}
               <Button
                 type="button"
                 onClick={() => {
@@ -646,6 +710,44 @@ export default function TimesheetsPage() {
           </>
         )}
       </Dialog>
+
+      {revertTarget && (
+        <RevertStatusDialog
+          open={Boolean(revertTarget)}
+          title="Change timesheet status"
+          entityLabel={`${revertTarget.publicId} · ${
+            revertTarget.candidate?.fullName ?? revertTarget.candidateId
+          } (${revertTarget.yearMonth})`}
+          currentStatus={
+            revertTarget.approvalStatus ?? revertTarget.status ?? 'PENDING'
+          }
+          options={TIMESHEET_STATUS_OPTIONS}
+          defaultTarget={
+            (revertTarget.approvalStatus ?? revertTarget.status) === 'PENDING'
+              ? 'APPROVED'
+              : 'PENDING'
+          }
+          warning={
+            (revertTarget.approvalStatus ?? revertTarget.status) ===
+              'APPROVED' && invoiceByTimesheetId.has(revertTarget.id)
+              ? `Invoice ${invoiceByTimesheetId.get(revertTarget.id)} is linked to this timesheet. If it is not Rejected, reject it first on the Invoices page.`
+              : undefined
+          }
+          pending={revertMut.isPending}
+          error={revertError}
+          onClose={() => {
+            setRevertTarget(null);
+            setRevertError(null);
+          }}
+          onSubmit={(nextStatus, reason) =>
+            revertMut.mutate({
+              id: revertTarget.id,
+              status: nextStatus,
+              reason,
+            })
+          }
+        />
+      )}
 
       <Dialog
         open={formOpen}

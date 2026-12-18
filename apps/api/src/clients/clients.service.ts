@@ -260,7 +260,7 @@ export class ClientsService {
       this.prisma.client.findMany({
         where,
         include: ownershipInclude,
-        orderBy: { name: 'asc' },
+        orderBy: [{ code: 'asc' }, { id: 'asc' }],
         skip: paginationSkip(page, pageSize),
         take: pageSize,
       }),

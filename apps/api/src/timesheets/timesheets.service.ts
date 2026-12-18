@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import {
   ApprovalStatus,
+  InvoiceStatus,
   LeaveStatus,
   Prisma,
 } from '@prisma/client';
@@ -29,6 +30,7 @@ import { throwConflictIfUnique, toNumber } from '../common/prisma-error';
 import { assertActiveBillable } from '../candidates/employee-category';
 import {
   RejectTimesheetDto,
+  RevertTimesheetStatusDto,
   UpsertTimesheetDto,
 } from './dto/timesheets.dto';
 
@@ -155,7 +157,7 @@ export class TimesheetsService {
       this.prisma.timesheet.findMany({
         where,
         include: timesheetInclude,
-        orderBy: [{ yearMonth: 'desc' }, { createdAt: 'desc' }],
+        orderBy: { publicId: 'asc' },
         skip: paginationSkip(page, pageSize),
         take: pageSize,
       }),
@@ -417,21 +419,27 @@ export class TimesheetsService {
       after: this.serialize(row),
     });
 
-    try {
-      await this.invoices.generate(
-        organizationId,
-        { timesheetId: id },
-        actorUserId,
-      );
-    } catch (err) {
-      await this.prisma.timesheet.update({
-        where: { id },
-        data: {
-          approvalStatus: ApprovalStatus.PENDING,
-          approvedById: null,
-        },
-      });
-      throw err;
+    const existingInvoice = await this.prisma.invoice.findUnique({
+      where: { timesheetId: id },
+      select: { id: true },
+    });
+    if (!existingInvoice) {
+      try {
+        await this.invoices.generate(
+          organizationId,
+          { timesheetId: id },
+          actorUserId,
+        );
+      } catch (err) {
+        await this.prisma.timesheet.update({
+          where: { id },
+          data: {
+            approvalStatus: ApprovalStatus.PENDING,
+            approvedById: null,
+          },
+        });
+        throw err;
+      }
     }
 
     return this.serialize(row);
@@ -469,6 +477,96 @@ export class TimesheetsService {
       entityPublicId: row.publicId,
       before: this.serialize(before),
       after: this.serialize(row),
+    });
+    return this.serialize(row);
+  }
+
+  async revertStatus(
+    organizationId: string,
+    id: string,
+    dto: RevertTimesheetStatusDto,
+    actorUserId: string,
+  ) {
+    const before = await this.prisma.timesheet.findFirst({
+      where: { id, organizationId, deletedAt: null },
+      include: {
+        ...timesheetInclude,
+        invoice: { select: { id: true, publicId: true, status: true } },
+      },
+    });
+    if (!before) throw new NotFoundException('Timesheet not found');
+    if (before.approvalStatus === dto.status) {
+      throw new BadRequestException(
+        'Timesheet is already in the selected status',
+      );
+    }
+
+    if (
+      before.approvalStatus === ApprovalStatus.APPROVED &&
+      dto.status !== ApprovalStatus.APPROVED &&
+      before.invoice &&
+      before.invoice.status !== InvoiceStatus.REJECTED
+    ) {
+      throw new BadRequestException(
+        `Reject linked invoice ${before.invoice.publicId} before reverting this timesheet`,
+      );
+    }
+
+    const reason = dto.reason?.trim() || null;
+    const data: Prisma.TimesheetUncheckedUpdateInput =
+      dto.status === ApprovalStatus.PENDING
+        ? {
+            approvalStatus: ApprovalStatus.PENDING,
+            approvedById: null,
+          }
+        : dto.status === ApprovalStatus.APPROVED
+          ? {
+              approvalStatus: ApprovalStatus.APPROVED,
+              approvedById: before.approvedById ?? actorUserId,
+            }
+          : {
+              approvalStatus: ApprovalStatus.REJECTED,
+              approvedById: actorUserId,
+              ...(reason ? { remarks: reason } : {}),
+            };
+
+    const row = await this.prisma.timesheet.update({
+      where: { id },
+      data,
+      include: timesheetInclude,
+    });
+
+    if (dto.status === ApprovalStatus.APPROVED && !before.invoice) {
+      try {
+        await this.invoices.generate(
+          organizationId,
+          { timesheetId: id },
+          actorUserId,
+        );
+      } catch (err) {
+        await this.prisma.timesheet.update({
+          where: { id },
+          data: {
+            approvalStatus: before.approvalStatus,
+            approvedById: before.approvedById,
+          },
+        });
+        throw err;
+      }
+    }
+
+    await this.audit.record({
+      organizationId,
+      actorUserId,
+      action: 'REVERT_STATUS',
+      entityType: 'Timesheet',
+      entityId: row.id,
+      entityPublicId: row.publicId,
+      before: this.serialize(before),
+      after: {
+        ...this.serialize(row),
+        ...(reason ? { revertReason: reason } : {}),
+      },
     });
     return this.serialize(row);
   }

@@ -215,7 +215,7 @@ export async function fetchKpiDetail(
           ],
         },
         select: candidateSelect,
-        orderBy: { fullName: 'asc' },
+        orderBy: { publicId: 'asc' },
         take: 200,
       }),
     );
@@ -309,7 +309,7 @@ export async function fetchKpiDetail(
           team: true,
           supportFunction: true,
         },
-        orderBy: { fullName: 'asc' },
+        orderBy: { publicId: 'asc' },
         take: 200,
       });
       return {
@@ -342,7 +342,7 @@ export async function fetchKpiDetail(
         await prisma.candidate.findMany({
           where: { ...employeeScope, status: CandidateStatus.ACTIVE },
           select: candidateSelect,
-          orderBy: { fullName: 'asc' },
+          orderBy: { publicId: 'asc' },
           take: 200,
         }),
       );
@@ -354,7 +354,7 @@ export async function fetchKpiDetail(
         await prisma.candidate.findMany({
           where: employeeScope,
           select: candidateSelect,
-          orderBy: { fullName: 'asc' },
+          orderBy: { publicId: 'asc' },
           take: 200,
         }),
         true,
@@ -368,7 +368,7 @@ export async function fetchKpiDetail(
         await prisma.candidate.findMany({
           where: { ...employeeScope, status: CandidateStatus.INACTIVE },
           select: candidateSelect,
-          orderBy: { releasedAt: 'desc' },
+          orderBy: { publicId: 'asc' },
           take: 200,
         }),
         true,
@@ -417,7 +417,7 @@ export async function fetchKpiDetail(
           client: { select: { id: true, name: true } },
           _count: { select: { employeeNotes: true } },
         },
-        orderBy: { reviewDate: 'desc' },
+        orderBy: { publicId: 'asc' },
         take: 200,
       });
       return {
@@ -484,7 +484,7 @@ export async function fetchKpiDetail(
             },
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { publicId: 'asc' },
         take: 200,
       });
       const columns: KpiDetailColumn[] =
@@ -552,7 +552,7 @@ export async function fetchKpiDetail(
             },
           },
         },
-        orderBy: { startDate: 'asc' },
+        orderBy: { publicId: 'asc' },
         take: 200,
       });
       return {
@@ -599,7 +599,7 @@ export async function fetchKpiDetail(
             },
           },
         },
-        orderBy: { startDate: 'asc' },
+        orderBy: { publicId: 'asc' },
         take: 200,
       });
       return {
@@ -708,7 +708,7 @@ export async function fetchKpiDetail(
             joinedOn: true,
             contractEndDate: true,
           },
-          orderBy: { fullName: 'asc' },
+          orderBy: { publicId: 'asc' },
           take: 2000,
         }),
         prisma.timesheet.findMany({

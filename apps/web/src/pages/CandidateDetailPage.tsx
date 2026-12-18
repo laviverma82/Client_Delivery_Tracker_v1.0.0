@@ -76,10 +76,12 @@ export default function CandidateDetailPage() {
   const [tab, setTab] = useState<Tab>('leave');
   const [endPlacementOpen, setEndPlacementOpen] = useState(false);
   const [inactiveOpen, setInactiveOpen] = useState(false);
+  const [reactivateOpen, setReactivateOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const isAdmin = user?.role === 'ADMIN';
   const canManage =
     user?.role === 'ADMIN' || user?.role === 'DELIVERY_OWNER';
 
@@ -184,6 +186,22 @@ export default function CandidateDetailPage() {
     onError: (err) => setError(apiErrorMessage(err)),
   });
 
+  const reactivateMut = useMutation({
+    mutationFn: () =>
+      candidatesApi.reactivate(candidateKey, {
+        reason: reason || undefined,
+      }),
+    onSuccess: async () => {
+      setReactivateOpen(false);
+      setReason('');
+      setError(null);
+      setNotice('Employee reactivated (status reverted to Active).');
+      await qc.invalidateQueries({ queryKey: ['candidates'] });
+      await qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err) => setError(apiErrorMessage(err)),
+  });
+
   const deleteMut = useMutation({
     mutationFn: () => candidatesApi.remove(candidateKey),
     onSuccess: async () => {
@@ -216,6 +234,12 @@ export default function CandidateDetailPage() {
     e.preventDefault();
     setError(null);
     markInactiveMut.mutate();
+  }
+
+  function onReactivate(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    reactivateMut.mutate();
   }
 
   if (detailQuery.isLoading) return <Spinner />;
@@ -315,6 +339,19 @@ export default function CandidateDetailPage() {
                 }}
               >
                 Mark inactive
+              </button>
+            ) : null}
+            {isAdmin && candidate.status === 'INACTIVE' ? (
+              <button
+                type="button"
+                className={btnPrimary}
+                onClick={() => {
+                  setReason('');
+                  setError(null);
+                  setReactivateOpen(true);
+                }}
+              >
+                Reactivate
               </button>
             ) : null}
           </div>
@@ -820,6 +857,54 @@ export default function CandidateDetailPage() {
               disabled={markInactiveMut.isPending}
             >
               {markInactiveMut.isPending ? 'Saving…' : 'Mark inactive'}
+            </button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={reactivateOpen}
+        title="Reactivate employee"
+        onClose={() => {
+          setReactivateOpen(false);
+          setError(null);
+        }}
+      >
+        <form onSubmit={onReactivate} className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Revert {candidate.fullName} (<PublicId value={candidate.publicId} />)
+            back to Active status and clear the inactive/release metadata.
+          </p>
+          {error && <Alert tone="error">{error}</Alert>}
+          <div>
+            <label className={labelClass} htmlFor="reactivate-reason">
+              Reason (optional)
+            </label>
+            <textarea
+              id="reactivate-reason"
+              className={fieldClass}
+              rows={3}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              className={btnSecondary}
+              onClick={() => {
+                setReactivateOpen(false);
+                setError(null);
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className={btnPrimary}
+              disabled={reactivateMut.isPending}
+            >
+              {reactivateMut.isPending ? 'Saving…' : 'Reactivate'}
             </button>
           </div>
         </form>

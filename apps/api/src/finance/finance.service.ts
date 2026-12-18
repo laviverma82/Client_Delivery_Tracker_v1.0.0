@@ -144,14 +144,17 @@ export class FinanceService {
       BENCH: 'Bench',
     };
     const byCategoryMap = Object.fromEntries(
-      categoryKeys.map((key) => [key, { headcount: 0, operatingCost: 0 }]),
+      categoryKeys.map((key) => [
+        key,
+        { headcount: 0, operatingCost: 0, monthlySalary: 0 },
+      ]),
     ) as Record<
       (typeof categoryKeys)[number],
-      { headcount: number; operatingCost: number }
+      { headcount: number; operatingCost: number; monthlySalary: number }
     >;
     const byCostCenterMap = new Map<
       string,
-      { headcount: number; operatingCost: number }
+      { headcount: number; operatingCost: number; monthlySalary: number }
     >();
 
     let withCost = 0;
@@ -169,15 +172,18 @@ export class FinanceService {
       if (byCategoryMap[cat]) {
         byCategoryMap[cat].headcount += 1;
         byCategoryMap[cat].operatingCost += opCost;
+        byCategoryMap[cat].monthlySalary += salary;
       }
 
       const cc = emp.costCenter || 'UNKNOWN';
       const ccRow = byCostCenterMap.get(cc) ?? {
         headcount: 0,
         operatingCost: 0,
+        monthlySalary: 0,
       };
       ccRow.headcount += 1;
       ccRow.operatingCost += opCost;
+      ccRow.monthlySalary += salary;
       byCostCenterMap.set(cc, ccRow);
     }
 
@@ -187,6 +193,7 @@ export class FinanceService {
       label: categoryLabels[key],
       headcount: byCategoryMap[key].headcount,
       operatingCost: byCategoryMap[key].operatingCost,
+      monthlySalary: byCategoryMap[key].monthlySalary,
     }));
 
     return {
@@ -197,16 +204,20 @@ export class FinanceService {
       totalMonthlySalary,
       billableHeadcount: byCategoryMap.BILLABLE.headcount,
       billableOperatingCost: byCategoryMap.BILLABLE.operatingCost,
+      billableMonthlySalary: byCategoryMap.BILLABLE.monthlySalary,
       nonBillableHeadcount: byCategoryMap.NON_BILLABLE.headcount,
       nonBillableOperatingCost: byCategoryMap.NON_BILLABLE.operatingCost,
+      nonBillableMonthlySalary: byCategoryMap.NON_BILLABLE.monthlySalary,
       benchHeadcount: byCategoryMap.BENCH.headcount,
       benchOperatingCost: byCategoryMap.BENCH.operatingCost,
+      benchMonthlySalary: byCategoryMap.BENCH.monthlySalary,
       byCategory,
       byCostCenter: [...byCostCenterMap.entries()]
         .map(([cc, row]) => ({
           costCenter: cc,
           headcount: row.headcount,
           operatingCost: row.operatingCost,
+          monthlySalary: row.monthlySalary,
         }))
         .sort((a, b) => a.costCenter.localeCompare(b.costCenter)),
       totalTaxes: toNumber(clientExpenseAgg._sum.taxes) ?? 0,
@@ -256,7 +267,7 @@ export class FinanceService {
       this.prisma.candidate.count({ where }),
       this.prisma.candidate.findMany({
         where,
-        orderBy: [{ fullName: 'asc' }],
+        orderBy: [{ publicId: 'asc' }],
         skip: paginationSkip(page, pageSize),
         take: pageSize,
         select: {
@@ -435,7 +446,7 @@ export class FinanceService {
       this.prisma.client.count({ where }),
       this.prisma.client.findMany({
         where,
-        orderBy: [{ name: 'asc' }],
+        orderBy: [{ code: 'asc' }, { id: 'asc' }],
         skip: paginationSkip(page, pageSize),
         take: pageSize,
         select: {

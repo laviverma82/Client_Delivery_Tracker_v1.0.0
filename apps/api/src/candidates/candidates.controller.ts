@@ -21,6 +21,7 @@ import {
   CreateCandidateDto,
   EndPlacementDto,
   MarkInactiveDto,
+  ReactivateCandidateDto,
   ReleaseCandidateDto,
   UpdateCandidateDto,
 } from './dto/candidates.dto';
@@ -135,6 +136,16 @@ export class CandidatesController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.candidates.markInactive(user, id, dto);
+  }
+
+  @Post(':id/reactivate')
+  @Roles(Role.ADMIN)
+  reactivate(
+    @Param('id') id: string,
+    @Body() dto: ReactivateCandidateDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.candidates.reactivate(user, id, dto);
   }
 
   @Delete(':id')

@@ -1,4 +1,5 @@
 import {
+  IsEnum,
   IsNumber,
   IsOptional,
   IsString,
@@ -9,6 +10,7 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
+import { ApprovalStatus } from '@prisma/client';
 
 export class UpsertTimesheetDto {
   @ApiProperty()
@@ -44,4 +46,15 @@ export class RejectTimesheetDto {
   @IsString()
   @MinLength(1)
   remarks?: string;
+}
+
+export class RevertTimesheetStatusDto {
+  @ApiProperty({ enum: ApprovalStatus })
+  @IsEnum(ApprovalStatus)
+  status!: ApprovalStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  reason?: string;
 }

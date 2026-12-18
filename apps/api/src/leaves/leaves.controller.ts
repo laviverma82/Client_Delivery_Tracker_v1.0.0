@@ -15,6 +15,7 @@ import { LeavesService } from './leaves.service';
 import {
   CreateLeaveDto,
   RejectLeaveDto,
+  RevertLeaveStatusDto,
   UpdateLeaveDto,
 } from './dto/leaves.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -89,5 +90,15 @@ export class LeavesController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.leaves.reject(user.organizationId, id, dto, user.id);
+  }
+
+  @Post(':id/revert-status')
+  @Roles(Role.ADMIN)
+  revertStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RevertLeaveStatusDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.leaves.revertStatus(user.organizationId, id, dto, user.id);
   }
 }

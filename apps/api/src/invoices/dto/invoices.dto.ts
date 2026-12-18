@@ -1,5 +1,6 @@
-import { IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsUUID } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { InvoiceStatus } from '@prisma/client';
 
 export class GenerateInvoiceDto {
   @ApiProperty()
@@ -12,4 +13,15 @@ export class RejectInvoiceDto {
   @IsOptional()
   @IsString()
   rejectionReason?: string;
+}
+
+export class RevertInvoiceStatusDto {
+  @ApiProperty({ enum: InvoiceStatus })
+  @IsEnum(InvoiceStatus)
+  status!: InvoiceStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  reason?: string;
 }

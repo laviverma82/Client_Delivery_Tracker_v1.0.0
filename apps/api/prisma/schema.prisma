@@ -447,6 +447,10 @@ model DeliveryReview {
   clientFeedback   ClientFeedback   @map("client_feedback")
   engagementHealth EngagementHealth @map("engagement_health")
   escalationNotes  String?          @map("escalation_notes")
+  newPosition      String?          @map("new_position")
+  areaToExplore    String?          @map("area_to_explore")
+  rampdown         String?          @map("rampdown")
+  closure          String?          @map("closure")
   reviewerId       String           @map("reviewer_id") @db.Uuid
   createdAt        DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")

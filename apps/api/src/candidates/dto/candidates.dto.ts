@@ -356,6 +356,14 @@ export class MarkInactiveDto {
   reason?: string;
 }
 
+/** Admin-only: revert Inactive employee back to Active. */
+export class ReactivateCandidateDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
 export class CreateBenchFeedbackDto {
   @ApiProperty({ enum: BenchFeedbackKind })
   @IsEnum(BenchFeedbackKind)

@@ -14,6 +14,7 @@ import { ApprovalStatus, Role } from '@prisma/client';
 import { TimesheetsService } from './timesheets.service';
 import {
   RejectTimesheetDto,
+  RevertTimesheetStatusDto,
   UpsertTimesheetDto,
 } from './dto/timesheets.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -89,5 +90,15 @@ export class TimesheetsController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.timesheets.reject(user.organizationId, id, dto, user.id);
+  }
+
+  @Post(':id/revert-status')
+  @Roles(Role.ADMIN)
+  revertStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RevertTimesheetStatusDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.timesheets.revertStatus(user.organizationId, id, dto, user.id);
   }
 }

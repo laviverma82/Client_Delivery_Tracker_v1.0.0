@@ -333,7 +333,7 @@ export class DeliveryReviewsService {
       this.prisma.deliveryReview.findMany({
         where,
         include: reviewInclude,
-        orderBy: [{ periodStart: 'desc' }, { createdAt: 'desc' }],
+        orderBy: { publicId: 'asc' },
         skip: paginationSkip(page, pageSize),
         take: pageSize,
       }),
@@ -442,6 +442,10 @@ export class DeliveryReviewsService {
         clientFeedback: dto.clientFeedback,
         engagementHealth: dto.engagementHealth,
         escalationNotes: dto.escalationNotes?.trim() || null,
+        newPosition: dto.newPosition?.trim() || null,
+        areaToExplore: dto.areaToExplore?.trim() || null,
+        rampdown: dto.rampdown?.trim() || null,
+        closure: dto.closure?.trim() || null,
         reviewerId: actorUserId,
         employeeNotes: {
           create: noteRows,

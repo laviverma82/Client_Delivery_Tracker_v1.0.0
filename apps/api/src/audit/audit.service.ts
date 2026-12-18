@@ -66,7 +66,7 @@ export class AuditService {
       this.prisma.auditLog.count({ where }),
       this.prisma.auditLog.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { id: 'asc' },
         skip: paginationSkip(page, pageSize),
         take: pageSize,
         include: {

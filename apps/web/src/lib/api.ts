@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import type {
   AuditLog,
   Candidate,
@@ -21,6 +21,13 @@ import type {
   UserRow,
 } from './types';
 import { normalizeDashboardSummary } from './dashboard';
+import {
+  clearSession,
+  readAccessToken,
+  readRefreshToken,
+  writeSession,
+  type AuthSession,
+} from './authStorage';
 
 const baseURL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') || '/api/v1';
@@ -37,6 +44,133 @@ export function setAuthToken(token: string | null) {
     delete api.defaults.headers.common.Authorization;
   }
 }
+
+type AuthCallbacks = {
+  onTokensRefreshed?: (session: AuthSession) => void;
+  onSessionExpired?: () => void;
+};
+
+let authCallbacks: AuthCallbacks = {};
+
+export function registerAuthCallbacks(callbacks: AuthCallbacks) {
+  authCallbacks = callbacks;
+  return () => {
+    if (authCallbacks === callbacks) {
+      authCallbacks = {};
+    }
+  };
+}
+
+type RetryableConfig = InternalAxiosRequestConfig & { _retry?: boolean };
+
+function isAuthEndpoint(url?: string): boolean {
+  if (!url) return false;
+  return (
+    url.includes('/auth/login') ||
+    url.includes('/auth/refresh') ||
+    url.includes('/auth/logout')
+  );
+}
+
+function extractBearerToken(
+  headers?: InternalAxiosRequestConfig['headers'],
+): string | null {
+  if (!headers) return null;
+  const raw =
+    typeof headers.get === 'function'
+      ? headers.get('Authorization')
+      : (headers as Record<string, unknown>).Authorization ??
+        (headers as Record<string, unknown>).authorization;
+  if (typeof raw !== 'string') return null;
+  return raw.startsWith('Bearer ') ? raw.slice(7) : null;
+}
+
+// Synchronously attach the latest access token from localStorage so initial
+// queries on page reload and across tabs always use the freshest token.
+api.interceptors.request.use((config) => {
+  const retryConfig = config as RetryableConfig;
+  if (!isAuthEndpoint(config.url) && !retryConfig._retry) {
+    const token = readAccessToken();
+    if (token) {
+      config.headers.set('Authorization', `Bearer ${token}`);
+    }
+  }
+  return config;
+});
+
+let refreshPromise: Promise<string> | null = null;
+
+async function refreshAccessToken(): Promise<string> {
+  if (refreshPromise) return refreshPromise;
+
+  const rt = readRefreshToken();
+  if (!rt) {
+    clearSession();
+    setAuthToken(null);
+    authCallbacks.onSessionExpired?.();
+    throw new Error('No refresh token available');
+  }
+
+  refreshPromise = axios
+    .post(`${baseURL}/auth/refresh`, { refreshToken: rt }, {
+      headers: { 'Content-Type': 'application/json' },
+    })
+    .then(({ data }) => {
+      const session = unwrapData<AuthSession>(data);
+      if (!session?.accessToken || !session?.refreshToken) {
+        throw new Error('Invalid refresh response');
+      }
+      writeSession(session);
+      setAuthToken(session.accessToken);
+      authCallbacks.onTokensRefreshed?.(session);
+      return session.accessToken;
+    })
+    .catch((err) => {
+      clearSession();
+      setAuthToken(null);
+      authCallbacks.onSessionExpired?.();
+      throw err;
+    })
+    .finally(() => {
+      refreshPromise = null;
+    });
+
+  return refreshPromise;
+}
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const originalConfig = error.config as RetryableConfig | undefined;
+    if (
+      error.response?.status !== 401 ||
+      !originalConfig ||
+      originalConfig._retry ||
+      isAuthEndpoint(originalConfig.url)
+    ) {
+      return Promise.reject(error);
+    }
+
+    originalConfig._retry = true;
+
+    // If another tab or earlier request already rotated the access token,
+    // retry immediately with the newer token instead of sending a revoked RT.
+    const sentToken = extractBearerToken(originalConfig.headers);
+    const latestToken = readAccessToken();
+    if (latestToken && sentToken && latestToken !== sentToken) {
+      originalConfig.headers.set('Authorization', `Bearer ${latestToken}`);
+      return api(originalConfig);
+    }
+
+    try {
+      const newToken = await refreshAccessToken();
+      originalConfig.headers.set('Authorization', `Bearer ${newToken}`);
+      return api(originalConfig);
+    } catch {
+      return Promise.reject(error);
+    }
+  },
+);
 
 /** Unwrap `{ success, data }` envelopes or return raw payload. */
 export function unwrapData<T>(payload: unknown): T {
@@ -156,6 +290,8 @@ export const candidatesApi = {
   ) => postOne<Candidate>(`/candidates/${id}/release`, body ?? {}),
   markInactive: (id: string, body?: { reason?: string }) =>
     postOne<Candidate>(`/candidates/${id}/mark-inactive`, body ?? {}),
+  reactivate: (id: string, body?: { reason?: string }) =>
+    postOne<Candidate>(`/candidates/${id}/reactivate`, body ?? {}),
   remove: (id: string) => deleteOne(`/candidates/${id}`),
   addBenchFeedback: (
     id: string,
@@ -178,6 +314,8 @@ export const leavesApi = {
   approve: (id: string) => postOne<Leave>(`/leaves/${id}/approve`),
   reject: (id: string, reason?: string) =>
     postOne<Leave>(`/leaves/${id}/reject`, { rejectionReason: reason }),
+  revertStatus: (id: string, body: { status: string; reason?: string }) =>
+    postOne<Leave>(`/leaves/${id}/revert-status`, body),
 };
 
 export const timesheetsApi = {
@@ -188,6 +326,8 @@ export const timesheetsApi = {
   approve: (id: string) => postOne<Timesheet>(`/timesheets/${id}/approve`),
   reject: (id: string, reason?: string) =>
     postOne<Timesheet>(`/timesheets/${id}/reject`, { remarks: reason }),
+  revertStatus: (id: string, body: { status: string; reason?: string }) =>
+    postOne<Timesheet>(`/timesheets/${id}/revert-status`, body),
 };
 
 export const invoicesApi = {
@@ -203,6 +343,8 @@ export const invoicesApi = {
     postOne<Invoice>(`/invoices/${id}/reject`, {
       rejectionReason: reason,
     }),
+  revertStatus: (id: string, body: { status: string; reason?: string }) =>
+    postOne<Invoice>(`/invoices/${id}/revert-status`, body),
 };
 
 export const financeApi = {

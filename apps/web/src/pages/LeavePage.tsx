@@ -24,15 +24,23 @@ import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
 import CandidateCombobox from '../components/ui/CandidateCombobox';
+import RevertStatusDialog from '../components/ui/RevertStatusDialog';
 import { DetailField, DetailGrid, clickableRowClass } from '../components/ui/DetailGrid';
 import {
   btnPrimary,
+  btnSecondary,
   fieldClass,
   labelClass,
   tableWrap,
   tdClass,
   thClass,
 } from '../components/ui/styles';
+
+const LEAVE_STATUS_OPTIONS = [
+  { value: 'PENDING', label: 'Pending' },
+  { value: 'APPROVED', label: 'Approved' },
+  { value: 'REJECTED', label: 'Rejected' },
+];
 
 type LeaveForm = {
   candidateId: string;
@@ -78,15 +86,39 @@ export default function LeavePage() {
   const { user } = useAuth();
   const { costCenterParam } = useCostCenter();
   const qc = useQueryClient();
+  const isAdmin = user?.role === 'ADMIN';
   const [status, setStatus] = useState('');
   const [clientId, setClientId] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedLeave, setSelectedLeave] = useState<Leave | null>(null);
+  const [revertTarget, setRevertTarget] = useState<Leave | null>(null);
+  const [revertError, setRevertError] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(
     null,
   );
   const [error, setError] = useState<string | null>(null);
+
+  const revertMut = useMutation({
+    mutationFn: ({
+      id,
+      status: nextStatus,
+      reason,
+    }: {
+      id: string;
+      status: string;
+      reason?: string;
+    }) => leavesApi.revertStatus(id, { status: nextStatus, reason }),
+    onSuccess: async () => {
+      setRevertTarget(null);
+      setRevertError(null);
+      setSelectedLeave(null);
+      await qc.invalidateQueries({ queryKey: ['leaves'] });
+      await qc.invalidateQueries({ queryKey: ['approvals'] });
+      await qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err) => setRevertError(apiErrorMessage(err)),
+  });
 
   const listQuery = useQuery({
     queryKey: ['leaves', 'list', { status, clientId, costCenterParam }],
@@ -304,6 +336,7 @@ export default function LeavePage() {
                   <th className={thClass}>Type</th>
                   <th className={thClass}>Dates</th>
                   <th className={thClass}>Status</th>
+                  {isAdmin && <th className={thClass}>Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -331,6 +364,23 @@ export default function LeavePage() {
                     <td className={tdClass}>
                       <StatusPill status={l.status} />
                     </td>
+                    {isAdmin && (
+                      <td
+                        className={tdClass}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          className={btnSecondary}
+                          onClick={() => {
+                            setRevertError(null);
+                            setRevertTarget(l);
+                          }}
+                        >
+                          Revert
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -346,7 +396,8 @@ export default function LeavePage() {
         onClose={() => setSelectedLeave(null)}
       >
         {selectedLeave && (
-          <DetailGrid>
+          <>
+            <DetailGrid>
             <DetailField
               label="Leave ID"
               value={<PublicId value={selectedLeave.publicId} />}
@@ -392,9 +443,59 @@ export default function LeavePage() {
               value={selectedLeave.reason}
               className="sm:col-span-2"
             />
-          </DetailGrid>
+            </DetailGrid>
+            {isAdmin && (
+              <div className="mt-6 flex justify-end gap-2 border-t border-border/70 pt-4">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    const row = selectedLeave;
+                    setSelectedLeave(null);
+                    setRevertError(null);
+                    setRevertTarget(row);
+                  }}
+                >
+                  Revert status
+                </Button>
+              </div>
+            )}
+          </>
         )}
       </Dialog>
+
+      {revertTarget && (
+        <RevertStatusDialog
+          open={Boolean(revertTarget)}
+          title="Change leave status"
+          entityLabel={`${revertTarget.publicId} · ${
+            revertTarget.candidate?.fullName ?? revertTarget.candidateId
+          }`}
+          currentStatus={revertTarget.status}
+          options={LEAVE_STATUS_OPTIONS}
+          defaultTarget={
+            revertTarget.status === 'PENDING' ? 'APPROVED' : 'PENDING'
+          }
+          warning={
+            revertTarget.status === 'APPROVED'
+              ? 'Reverting an approved leave may affect LOP/working days on timesheets for that month.'
+              : undefined
+          }
+          pending={revertMut.isPending}
+          error={revertError}
+          onClose={() => {
+            setRevertTarget(null);
+            setRevertError(null);
+          }}
+          onSubmit={(nextStatus, reason) =>
+            revertMut.mutate({
+              id: revertTarget.id,
+              status: nextStatus,
+              reason,
+            })
+          }
+        />
+      )}
 
       <Dialog
         open={createOpen}

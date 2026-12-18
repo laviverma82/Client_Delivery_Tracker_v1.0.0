@@ -70,6 +70,10 @@ type ReviewForm = {
   clientFeedback: string;
   engagementHealth: string;
   escalationNotes: string;
+  newPosition: string;
+  areaToExplore: string;
+  rampdown: string;
+  closure: string;
   employeeNotes: EmployeeNoteForm[];
 };
 
@@ -96,6 +100,10 @@ const emptyForm = (): ReviewForm => {
     clientFeedback: 'GOOD',
     engagementHealth: 'ON_TRACK',
     escalationNotes: '',
+    newPosition: '',
+    areaToExplore: '',
+    rampdown: '',
+    closure: '',
     employeeNotes: [],
   };
 };
@@ -250,6 +258,10 @@ export default function DeliveryReviewsPage() {
         clientFeedback: form.clientFeedback,
         engagementHealth: form.engagementHealth,
         escalationNotes: form.escalationNotes.trim() || undefined,
+        newPosition: form.newPosition.trim() || undefined,
+        areaToExplore: form.areaToExplore.trim() || undefined,
+        rampdown: form.rampdown.trim() || undefined,
+        closure: form.closure.trim() || undefined,
         employeeNotes: form.employeeNotes
           .filter((n) => n.candidateId && n.notes.trim())
           .map((n) => ({
@@ -560,6 +572,22 @@ export default function DeliveryReviewsPage() {
                 className="sm:col-span-2"
               />
               <DetailField
+                label="New Position"
+                value={selected.newPosition ?? '—'}
+              />
+              <DetailField
+                label="Area to Explore"
+                value={selected.areaToExplore ?? '—'}
+              />
+              <DetailField
+                label="Rampdown"
+                value={selected.rampdown ?? '—'}
+              />
+              <DetailField
+                label="Closure"
+                value={selected.closure ?? '—'}
+              />
+              <DetailField
                 label="Reviewed by"
                 value={selected.reviewer?.fullName ?? '—'}
               />
@@ -771,6 +799,40 @@ export default function DeliveryReviewsPage() {
               }
             />
           </div>
+
+          <Input
+            id="dr-form-new-position"
+            label="New Position"
+            type="text"
+            value={form.newPosition}
+            onChange={(e) => setForm({ ...form, newPosition: e.target.value })}
+          />
+
+          <Input
+            id="dr-form-area-to-explore"
+            label="Area to Explore"
+            type="text"
+            value={form.areaToExplore}
+            onChange={(e) =>
+              setForm({ ...form, areaToExplore: e.target.value })
+            }
+          />
+
+          <Input
+            id="dr-form-rampdown"
+            label="Rampdown"
+            type="text"
+            value={form.rampdown}
+            onChange={(e) => setForm({ ...form, rampdown: e.target.value })}
+          />
+
+          <Input
+            id="dr-form-closure"
+            label="Closure"
+            type="text"
+            value={form.closure}
+            onChange={(e) => setForm({ ...form, closure: e.target.value })}
+          />
 
           <div className="sm:col-span-2 space-y-3 border-t border-border pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">

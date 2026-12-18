@@ -11,7 +11,11 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { InvoiceStatus, Role } from '@prisma/client';
 import { InvoicesService } from './invoices.service';
-import { GenerateInvoiceDto, RejectInvoiceDto } from './dto/invoices.dto';
+import {
+  GenerateInvoiceDto,
+  RejectInvoiceDto,
+  RevertInvoiceStatusDto,
+} from './dto/invoices.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -102,5 +106,15 @@ export class InvoicesController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.invoices.reject(user, id, dto);
+  }
+
+  @Post(':id/revert-status')
+  @Roles(Role.ADMIN)
+  revertStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RevertInvoiceStatusDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.invoices.revertStatus(user, id, dto);
   }
 }

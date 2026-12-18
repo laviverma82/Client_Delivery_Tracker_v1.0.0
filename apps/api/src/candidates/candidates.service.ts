@@ -37,6 +37,7 @@ import {
   CreateCandidateDto,
   EndPlacementDto,
   MarkInactiveDto,
+  ReactivateCandidateDto,
   ReleaseCandidateDto,
   UpdateCandidateDto,
 } from './dto/candidates.dto';
@@ -287,7 +288,7 @@ export class CandidatesService {
       this.prisma.candidate.findMany({
         where,
         include: candidateInclude,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { publicId: 'asc' },
         skip: paginationSkip(page, pageSize),
         take: pageSize,
       }),
@@ -785,6 +786,49 @@ export class CandidatesService {
     return this.serialize(candidate, { missingTimesheetMonths });
   }
 
+  /** Admin-only: revert an INACTIVE employee back to ACTIVE. */
+  async reactivate(
+    user: CandidateReader,
+    idOrPublicId: string,
+    dto: ReactivateCandidateDto = {},
+  ) {
+    const before = await this.loadVisible(
+      user,
+      idOrPublicId,
+      candidateDetailInclude,
+    );
+    if (before.status === CandidateStatus.ACTIVE) {
+      throw new BadRequestException('Employee is already active');
+    }
+    const reason = dto.reason?.trim() || null;
+    const candidate = await this.prisma.candidate.update({
+      where: { id: before.id },
+      data: {
+        status: CandidateStatus.ACTIVE,
+        releasedAt: null,
+        releasedById: null,
+        releaseReason: null,
+      },
+      include: candidateDetailInclude,
+    });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorUserId: user.id,
+      action: 'REACTIVATE',
+      entityType: 'Candidate',
+      entityId: candidate.id,
+      entityPublicId: candidate.publicId,
+      before: auditSnapshot(before),
+      after: {
+        ...auditSnapshot(candidate),
+        ...(reason ? { revertReason: reason } : {}),
+      },
+    });
+    const missingTimesheetMonths =
+      await this.missingTimesheetMonthsForCandidate(candidate);
+    return this.serialize(candidate, { missingTimesheetMonths });
+  }
+
   /**
    * Move ACTIVE+BILLABLE rows whose contractEndDate is before IST today to Bench.
    * Also clear legacy INACTIVE+BILLABLE so Inactive never stays Billable.
@@ -1029,7 +1073,7 @@ export class CandidatesService {
           candidateId: candidate.id,
           deletedAt: null,
         },
-        orderBy: { startDate: 'desc' },
+        orderBy: { publicId: 'asc' },
       }),
       this.prisma.timesheet.findMany({
         where: {
@@ -1037,7 +1081,7 @@ export class CandidatesService {
           candidateId: candidate.id,
           deletedAt: null,
         },
-        orderBy: { yearMonth: 'desc' },
+        orderBy: { publicId: 'asc' },
       }),
       this.prisma.deliveryReviewEmployeeNote.findMany({
         where: {
@@ -1059,7 +1103,7 @@ export class CandidatesService {
             },
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { deliveryReview: { publicId: 'asc' } },
       }),
     ]);
 

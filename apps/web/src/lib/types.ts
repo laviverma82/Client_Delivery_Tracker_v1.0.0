@@ -199,6 +199,10 @@ export interface DeliveryReview {
   clientFeedback?: string | null;
   engagementHealth: EngagementHealth | string;
   escalationNotes?: string | null;
+  newPosition?: string | null;
+  areaToExplore?: string | null;
+  rampdown?: string | null;
+  closure?: string | null;
   employeeNotes?: DeliveryReviewEmployeeNote[];
   employeeNotesCount?: number;
   reviewer?: {
@@ -317,6 +321,7 @@ export interface FinanceDashboardCategoryRow {
   label: string;
   headcount: number;
   operatingCost: number;
+  monthlySalary: number;
 }
 
 export interface FinanceDashboard {
@@ -327,15 +332,19 @@ export interface FinanceDashboard {
   totalMonthlySalary: number;
   billableHeadcount: number;
   billableOperatingCost: number;
+  billableMonthlySalary: number;
   nonBillableHeadcount: number;
   nonBillableOperatingCost: number;
+  nonBillableMonthlySalary: number;
   benchHeadcount: number;
   benchOperatingCost: number;
+  benchMonthlySalary: number;
   byCategory: FinanceDashboardCategoryRow[];
   byCostCenter: Array<{
     costCenter: string;
     headcount: number;
     operatingCost: number;
+    monthlySalary: number;
   }>;
   totalTaxes: number;
   totalOtherExpenses: number;

@@ -24,6 +24,7 @@ import { toNumber } from '../common/prisma-error';
 import {
   CreateLeaveDto,
   RejectLeaveDto,
+  RevertLeaveStatusDto,
   UpdateLeaveDto,
 } from './dto/leaves.dto';
 
@@ -123,7 +124,7 @@ export class LeavesService {
       this.prisma.leave.findMany({
         where,
         include: leaveInclude,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { publicId: 'asc' },
         skip: paginationSkip(page, pageSize),
         take: pageSize,
       }),
@@ -313,6 +314,75 @@ export class LeavesService {
       entityPublicId: leave.publicId,
       before: this.serialize(before),
       after: this.serialize(leave),
+    });
+    return this.serialize(leave);
+  }
+
+  async revertStatus(
+    organizationId: string,
+    id: string,
+    dto: RevertLeaveStatusDto,
+    actorUserId: string,
+  ) {
+    const before = await this.prisma.leave.findFirst({
+      where: { id, organizationId, deletedAt: null },
+      include: leaveInclude,
+    });
+    if (!before) throw new NotFoundException('Leave not found');
+    if (before.status === dto.status) {
+      throw new BadRequestException('Leave is already in the selected status');
+    }
+
+    const now = new Date();
+    const reason = dto.reason?.trim() || null;
+    let data: Prisma.LeaveUncheckedUpdateInput;
+    switch (dto.status) {
+      case LeaveStatus.PENDING:
+        data = {
+          status: LeaveStatus.PENDING,
+          approverId: null,
+          approvedAt: null,
+          rejectedAt: null,
+          rejectionReason: null,
+        };
+        break;
+      case LeaveStatus.APPROVED:
+        data = {
+          status: LeaveStatus.APPROVED,
+          approverId: before.approverId ?? actorUserId,
+          approvedAt: before.approvedAt ?? now,
+          rejectedAt: null,
+          rejectionReason: null,
+        };
+        break;
+      case LeaveStatus.REJECTED:
+        data = {
+          status: LeaveStatus.REJECTED,
+          approverId: actorUserId,
+          approvedAt: null,
+          rejectedAt: now,
+          rejectionReason: reason,
+        };
+        break;
+    }
+
+    const leave = await this.prisma.leave.update({
+      where: { id },
+      data,
+      include: leaveInclude,
+    });
+    await this.audit.record({
+      organizationId,
+      actorUserId,
+      action: 'REVERT_STATUS',
+      entityType: 'Leave',
+      entityId: leave.id,
+      entityPublicId: leave.publicId,
+      before: this.serialize(before),
+      after: {
+        ...this.serialize(leave),
+        ...(reason ? { revertReason: reason } : {}),
+      },
     });
     return this.serialize(leave);
   }

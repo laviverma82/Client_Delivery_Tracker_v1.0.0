@@ -24,6 +24,9 @@ import FilterBar from '../../components/ui/FilterBar';
 import Select from '../../components/ui/Select';
 import ChartPanel from '../../components/dashboard/ChartPanel';
 import DashboardKpiTile from '../../components/dashboard/DashboardKpiTile';
+import FinanceKpiDetailModal, {
+  type FinanceKpiKey,
+} from '../../components/finance/FinanceKpiDetailModal';
 import { btnSecondary, tableWrap, tdClass, thClass } from '../../components/ui/styles';
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -51,6 +54,7 @@ export default function FinanceDashboardPage() {
   const { costCenter, setCostCenter, costCenterParam } = useCostCenter();
   const [category, setCategory] = useState('ALL');
   const [status, setStatus] = useState('ACTIVE');
+  const [activeKpi, setActiveKpi] = useState<FinanceKpiKey | null>(null);
 
   const costCentersQuery = useQuery({
     queryKey: ['lookups', 'COST_CENTER'],
@@ -103,7 +107,7 @@ export default function FinanceDashboardPage() {
         name: row.label,
         key: row.key,
         headcount: row.headcount,
-        operatingCost: row.operatingCost,
+        monthlySalary: row.monthlySalary,
       })),
     [data?.byCategory],
   );
@@ -141,11 +145,22 @@ export default function FinanceDashboardPage() {
           ),
         },
         {
+          id: 'total-monthly-salary',
+          label: 'Total monthly salary',
+          value: data.totalMonthlySalary,
+          formatValue: formatInr,
+          info: 'Sum of monthly salary across Billable, Non-billable, and Bench employees in the current filter scope.',
+          hint: `${data.headcount} employees`,
+          icon: (
+            <KpiIcon d="M12 6v12m-3-2.818.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+          ),
+        },
+        {
           id: 'billable-salary',
           label: 'Billable salary',
-          value: data.billableOperatingCost,
+          value: data.billableMonthlySalary,
           formatValue: formatInr,
-          info: 'Operating cost total for Billable employees in scope (placed on a client and billing). Separate from monthly salary.',
+          info: 'Monthly salary total for Billable employees in scope (placed on a client and billing).',
           hint: `${data.billableHeadcount} employees`,
           icon: (
             <KpiIcon d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
@@ -155,9 +170,9 @@ export default function FinanceDashboardPage() {
         {
           id: 'non-billable-salary',
           label: 'Non-billable salary',
-          value: data.nonBillableOperatingCost,
+          value: data.nonBillableMonthlySalary,
           formatValue: formatInr,
-          info: 'Operating cost total for Non-billable employees in scope (internal roles not placed on a client). Separate from monthly salary.',
+          info: 'Monthly salary total for Non-billable employees in scope (internal roles not placed on a client).',
           hint: `${data.nonBillableHeadcount} employees`,
           icon: (
             <KpiIcon d="M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z" />
@@ -166,14 +181,36 @@ export default function FinanceDashboardPage() {
         {
           id: 'bench-salary',
           label: 'Bench salary',
-          value: data.benchOperatingCost,
+          value: data.benchMonthlySalary,
           formatValue: formatInr,
-          info: 'Operating cost total for Bench employees in scope (between client placements). Separate from monthly salary.',
+          info: 'Monthly salary total for Bench employees in scope (between client placements).',
           hint: `${data.benchHeadcount} employees`,
           icon: (
             <KpiIcon d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
           ),
           accent: 'from-warning/40 via-warning to-warning/40',
+        },
+        {
+          id: 'taxes',
+          label: 'Taxes',
+          value: data.totalTaxes,
+          formatValue: formatInr,
+          info: 'Total taxes from Client finance master data for clients in the selected cost center.',
+          hint: `${data.clientsWithProfile} / ${data.clientCount} clients`,
+          icon: (
+            <KpiIcon d="M9 14.25l6-6m4.5-3.493V21.75l-3.75-1.5-3.75 1.5-3.75-1.5-3.75 1.5V4.757c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0c1.1.128 1.907 1.077 1.907 2.185ZM9.75 9h.008v.008H9.75V9Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm4.125 4.5h.008v.008h-.008V13.5Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" />
+          ),
+        },
+        {
+          id: 'other-expenses',
+          label: 'Other expenses',
+          value: data.totalOtherExpenses,
+          formatValue: formatInr,
+          info: 'Total other expenses from Client finance master data for clients in the selected cost center.',
+          hint: `${data.clientsWithProfile} / ${data.clientCount} clients`,
+          icon: (
+            <KpiIcon d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 0 0 2.25-2.25V6.75A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25v10.5A2.25 2.25 0 0 0 4.5 19.5Z" />
+          ),
         },
       ]
     : [];
@@ -245,7 +282,7 @@ export default function FinanceDashboardPage() {
 
       {data && (
         <>
-          <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {kpiCards.map((card) => (
               <DashboardKpiTile
                 key={card.id}
@@ -256,6 +293,7 @@ export default function FinanceDashboardPage() {
                 icon={card.icon}
                 accent={card.accent}
                 formatValue={card.formatValue}
+                onClick={() => setActiveKpi(card.id as FinanceKpiKey)}
               />
             ))}
           </div>
@@ -355,7 +393,7 @@ export default function FinanceDashboardPage() {
                       />
                       <Tooltip
                         formatter={(value, name) =>
-                          name === 'operatingCost'
+                          name === 'monthlySalary'
                             ? [formatInr(Number(value ?? 0)), 'Salary']
                             : [value ?? 0, 'Headcount']
                         }
@@ -383,8 +421,8 @@ export default function FinanceDashboardPage() {
                       </Bar>
                       <Bar
                         yAxisId="right"
-                        dataKey="operatingCost"
-                        name="operatingCost"
+                        dataKey="monthlySalary"
+                        name="monthlySalary"
                         fill="hsl(160 45% 36%)"
                         radius={[4, 4, 0, 0]}
                         opacity={0.55}
@@ -446,6 +484,7 @@ export default function FinanceDashboardPage() {
                     <tr>
                       <th className={thClass}>Cost center</th>
                       <th className={thClass}>Headcount</th>
+                      <th className={thClass}>Monthly salary</th>
                       <th className={thClass}>Operating cost</th>
                     </tr>
                   </thead>
@@ -455,13 +494,16 @@ export default function FinanceDashboardPage() {
                         <td className={tdClass}>{row.costCenter}</td>
                         <td className={tdClass}>{row.headcount}</td>
                         <td className={tdClass}>
+                          {formatInr(row.monthlySalary)}
+                        </td>
+                        <td className={tdClass}>
                           {formatInr(row.operatingCost)}
                         </td>
                       </tr>
                     ))}
                     {!data.byCostCenter?.length && (
                       <tr>
-                        <td className={tdClass} colSpan={3}>
+                        <td className={tdClass} colSpan={4}>
                           No employees in this filter.
                         </td>
                       </tr>
@@ -479,6 +521,13 @@ export default function FinanceDashboardPage() {
           </div>
         </>
       )}
+      <FinanceKpiDetailModal
+        kpi={activeKpi}
+        costCenterParam={costCenterParam}
+        categoryFilter={category}
+        statusFilter={status}
+        onClose={() => setActiveKpi(null)}
+      />
     </div>
   );
 }

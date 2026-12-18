@@ -27,7 +27,11 @@ import {
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { toNumber } from '../common/prisma-error';
 import { assertActiveBillable } from '../candidates/employee-category';
-import { GenerateInvoiceDto, RejectInvoiceDto } from './dto/invoices.dto';
+import {
+  GenerateInvoiceDto,
+  RejectInvoiceDto,
+  RevertInvoiceStatusDto,
+} from './dto/invoices.dto';
 import { periodFromYearMonth } from '../common/dates';
 
 const invoiceInclude = {
@@ -152,7 +156,7 @@ export class InvoicesService {
       this.prisma.invoice.findMany({
         where,
         include: invoiceInclude,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { publicId: 'asc' },
         skip: paginationSkip(page, pageSize),
         take: pageSize,
       }),
@@ -476,5 +480,105 @@ export class InvoicesService {
       after: invoice,
     });
     return this.serialize(invoice);
+  }
+
+  async revertStatus(
+    user: Pick<AuthUser, 'id' | 'role' | 'organizationId'>,
+    id: string,
+    dto: RevertInvoiceStatusDto,
+  ) {
+    const beforeRaw = await this.prisma.invoice.findFirst({
+      where: { id, organizationId: user.organizationId },
+      include: invoiceInclude,
+    });
+    if (!beforeRaw) throw new NotFoundException('Invoice not found');
+    if (beforeRaw.status === dto.status) {
+      throw new BadRequestException('Invoice is already in the selected status');
+    }
+
+    const now = new Date();
+    const { periodEnd } = periodFromYearMonth(beforeRaw.yearMonth);
+    const reason = dto.reason?.trim() || null;
+
+    let data: Prisma.InvoiceUncheckedUpdateInput;
+    switch (dto.status) {
+      case InvoiceStatus.PENDING_REVIEW:
+        data = {
+          status: InvoiceStatus.PENDING_REVIEW,
+          reviewedById: null,
+          reviewedAt: null,
+          rejectionReason: null,
+          sentAt: null,
+          dueDate: null,
+          paidAt: null,
+        };
+        break;
+      case InvoiceStatus.APPROVED:
+        data = {
+          status: InvoiceStatus.APPROVED,
+          reviewedById: beforeRaw.reviewedById ?? user.id,
+          reviewedAt: beforeRaw.reviewedAt ?? now,
+          rejectionReason: null,
+          sentAt: null,
+          dueDate: null,
+          paidAt: null,
+        };
+        break;
+      case InvoiceStatus.SENT:
+        data = {
+          status: InvoiceStatus.SENT,
+          reviewedById: beforeRaw.reviewedById ?? user.id,
+          reviewedAt: beforeRaw.reviewedAt ?? now,
+          rejectionReason: null,
+          sentAt: beforeRaw.sentAt ?? now,
+          dueDate: beforeRaw.dueDate ?? periodEnd,
+          paidAt: null,
+        };
+        break;
+      case InvoiceStatus.PAID:
+        data = {
+          status: InvoiceStatus.PAID,
+          reviewedById: beforeRaw.reviewedById ?? user.id,
+          reviewedAt: beforeRaw.reviewedAt ?? now,
+          rejectionReason: null,
+          sentAt: beforeRaw.sentAt ?? now,
+          dueDate: beforeRaw.dueDate ?? periodEnd,
+          paidAt: beforeRaw.paidAt ?? now,
+        };
+        break;
+      case InvoiceStatus.REJECTED:
+        data = {
+          status: InvoiceStatus.REJECTED,
+          reviewedById: user.id,
+          reviewedAt: now,
+          rejectionReason: reason,
+          sentAt: null,
+          dueDate: null,
+          paidAt: null,
+        };
+        break;
+    }
+
+    const invoice = await this.prisma.invoice.update({
+      where: { id },
+      data,
+      include: invoiceInclude,
+    });
+    const before = this.serialize(beforeRaw);
+    const after = this.serialize(invoice);
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorUserId: user.id,
+      action: 'REVERT_STATUS',
+      entityType: 'Invoice',
+      entityId: invoice.id,
+      entityPublicId: invoice.publicId,
+      before,
+      after: {
+        ...after,
+        ...(reason ? { revertReason: reason } : {}),
+      },
+    });
+    return after;
   }
 }

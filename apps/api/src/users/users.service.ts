@@ -30,7 +30,7 @@ export class UsersService {
       this.prisma.user.findMany({
         where,
         select: userSelect,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { id: 'asc' },
         skip: paginationSkip(page, pageSize),
         take: pageSize,
       }),

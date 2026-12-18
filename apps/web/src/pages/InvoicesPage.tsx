@@ -12,6 +12,7 @@ import Spinner from '../components/ui/Spinner';
 import Tabs from '../components/ui/Tabs';
 import Alert from '../components/ui/Alert';
 import StatusPill from '../components/ui/StatusPill';
+import RevertStatusDialog from '../components/ui/RevertStatusDialog';
 import {
   btnDanger,
   btnPrimary,
@@ -27,6 +28,28 @@ type Tab =
   | 'SENT'
   | 'PAID'
   | 'REJECTED';
+
+const INVOICE_STATUS_OPTIONS = [
+  { value: 'PENDING_REVIEW', label: 'Draft (Pending review)' },
+  { value: 'APPROVED', label: 'Approved' },
+  { value: 'SENT', label: 'Sent' },
+  { value: 'PAID', label: 'Paid' },
+  { value: 'REJECTED', label: 'Rejected' },
+];
+
+function defaultInvoiceRevertTarget(current: string): string {
+  switch (current) {
+    case 'PAID':
+      return 'SENT';
+    case 'SENT':
+      return 'APPROVED';
+    case 'APPROVED':
+    case 'REJECTED':
+      return 'PENDING_REVIEW';
+    default:
+      return 'APPROVED';
+  }
+}
 
 function formatAmount(amount: number, currency: string) {
   const iso = toIsoCurrency(currency);
@@ -57,7 +80,10 @@ export default function InvoicesPage() {
   const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>('PENDING_REVIEW');
   const [error, setError] = useState<string | null>(null);
+  const [revertTarget, setRevertTarget] = useState<Invoice | null>(null);
+  const [revertError, setRevertError] = useState<string | null>(null);
   const role = user?.role;
+  const isAdmin = role === 'ADMIN';
   const canApproveDraft =
     role === 'ADMIN' ||
     role === 'ACCOUNT_OWNER' ||
@@ -99,11 +125,31 @@ export default function InvoicesPage() {
     onError: (err) => setError(apiErrorMessage(err)),
   });
 
+  const revertMut = useMutation({
+    mutationFn: ({
+      id,
+      status,
+      reason,
+    }: {
+      id: string;
+      status: string;
+      reason?: string;
+    }) => invoicesApi.revertStatus(id, { status, reason }),
+    onSuccess: async () => {
+      setRevertTarget(null);
+      setRevertError(null);
+      setError(null);
+      await qc.invalidateQueries({ queryKey: ['invoices'] });
+      await qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err) => setRevertError(apiErrorMessage(err)),
+  });
+
   const rows = listQuery.data?.items ?? [];
   const showDraftActions = canApproveDraft && tab === 'PENDING_REVIEW';
   const showFinanceActions =
     canFinanceLifecycle && (tab === 'APPROVED' || tab === 'SENT');
-  const showActions = showDraftActions || showFinanceActions;
+  const showActions = showDraftActions || showFinanceActions || isAdmin;
 
   return (
     <div>
@@ -276,6 +322,19 @@ export default function InvoicesPage() {
                               </button>
                             </>
                           )}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className={btnSecondary}
+                              disabled={reviewMut.isPending || revertMut.isPending}
+                              onClick={() => {
+                                setRevertError(null);
+                                setRevertTarget(inv);
+                              }}
+                            >
+                              Revert
+                            </button>
+                          )}
                         </div>
                       </td>
                     )}
@@ -285,6 +344,35 @@ export default function InvoicesPage() {
             </table>
           </div>
         )
+      )}
+
+      {revertTarget && (
+        <RevertStatusDialog
+          open={Boolean(revertTarget)}
+          title="Change invoice status"
+          entityLabel={`${revertTarget.publicId} · ${
+            revertTarget.candidate
+              ? candidateLabel(revertTarget.candidate)
+              : revertTarget.candidateId
+          }`}
+          currentStatus={revertTarget.status}
+          options={INVOICE_STATUS_OPTIONS}
+          defaultTarget={defaultInvoiceRevertTarget(revertTarget.status)}
+          warning={
+            revertTarget.status === 'PAID' || revertTarget.status === 'SENT'
+              ? 'Reverting from Paid or Sent clears downstream payment/sent timestamps and will be recorded in the audit log.'
+              : undefined
+          }
+          pending={revertMut.isPending}
+          error={revertError}
+          onClose={() => {
+            setRevertTarget(null);
+            setRevertError(null);
+          }}
+          onSubmit={(status, reason) =>
+            revertMut.mutate({ id: revertTarget.id, status, reason })
+          }
+        />
       )}
     </div>
   );

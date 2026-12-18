@@ -63,6 +63,17 @@ export class RejectLeaveDto {
   rejectionReason?: string;
 }
 
+export class RevertLeaveStatusDto {
+  @ApiProperty({ enum: LeaveStatus })
+  @IsEnum(LeaveStatus)
+  status!: LeaveStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
 export class LeaveListQueryDto {
   @ApiPropertyOptional()
   @IsOptional()
