@@ -120,6 +120,7 @@ const emptyForm = {
   hoursPerDay: '8',
   currency: 'INR',
   joinedOn: '',
+  timesheetStartMonth: '',
   contractEndDate: '',
   workLocation: '',
   email: '',
@@ -132,6 +133,7 @@ function optionalFields(form: typeof emptyForm) {
     fullName: form.fullName,
     costCenter: form.costCenter,
     joinedOn: form.joinedOn || undefined,
+    timesheetStartMonth: form.timesheetStartMonth.trim() || null,
     email: form.email || undefined,
     mobile: form.mobile || undefined,
   };
@@ -223,6 +225,7 @@ function candidateToForm(c: Candidate): typeof emptyForm {
         ? 'DOLLAR'
         : (c.currency ?? 'INR'),
     joinedOn: c.joinedOn ? String(c.joinedOn).slice(0, 10) : '',
+    timesheetStartMonth: c.timesheetStartMonth ?? '',
     contractEndDate: c.contractEndDate
       ? String(c.contractEndDate).slice(0, 10)
       : '',
@@ -254,6 +257,7 @@ export default function CandidatesPage() {
   const [error, setError] = useState<string | null>(null);
   const canManage =
     user?.role === 'ADMIN' || user?.role === 'DELIVERY_OWNER';
+  const canEdit = canManage || user?.role === 'ACCOUNT_OWNER';
 
   const defaultFormCostCenter =
     costCenter === 'ALL' ? 'BRICKRED' : costCenter;
@@ -512,13 +516,15 @@ export default function CandidatesPage() {
         title="Employees"
         description="Employees by engagement category, with public IDs."
         actions={
-          <button
-            type="button"
-            className={btnPrimary}
-            onClick={() => openCreate()}
-          >
-            New employee
-          </button>
+          canEdit ? (
+            <button
+              type="button"
+              className={btnPrimary}
+              onClick={() => openCreate()}
+            >
+              New employee
+            </button>
+          ) : undefined
         }
       />
 
@@ -648,13 +654,15 @@ export default function CandidatesPage() {
           title="No employees"
           description="Create an employee to start leave, timesheets, and reviews."
           action={
-            <button
-              type="button"
-              className={btnPrimary}
-              onClick={() => openCreate()}
-            >
-              New employee
-            </button>
+            canEdit ? (
+              <button
+                type="button"
+                className={btnPrimary}
+                onClick={() => openCreate()}
+              >
+                New employee
+              </button>
+            ) : undefined
           }
         />
       ) : (
@@ -854,6 +862,12 @@ export default function CandidatesPage() {
                 }
                 value={formatDate(selectedCandidate.joinedOn)}
               />
+              {selectedCandidate.timesheetStartMonth && (
+                <DetailField
+                  label="Timesheet start month"
+                  value={selectedCandidate.timesheetStartMonth}
+                />
+              )}
               {selectedCandidate.category === 'BENCH' && (
                 <>
                   <DetailField
@@ -934,7 +948,7 @@ export default function CandidatesPage() {
                   {deleteMut.isPending ? 'Deleting…' : 'Delete'}
                 </button>
               )}
-              {canManage && (
+              {canEdit && (
                 <button
                   type="button"
                   className={btnSecondary}
@@ -1310,6 +1324,24 @@ export default function CandidatesPage() {
               value={form.joinedOn}
               onChange={(e) => setForm({ ...form, joinedOn: e.target.value })}
             />
+
+            {form.category === 'BILLABLE' && (
+              <div>
+                <Input
+                  id="cand-ts-start"
+                  label="Timesheet start month"
+                  type="month"
+                  value={form.timesheetStartMonth}
+                  onChange={(e) =>
+                    setForm({ ...form, timesheetStartMonth: e.target.value })
+                  }
+                />
+                <p className="mt-1 text-[0.6875rem] text-muted-foreground">
+                  Optional. Leave blank to track from start date, or pick a month
+                  (e.g. 2026-12) to skip earlier months.
+                </p>
+              </div>
+            )}
 
             {form.category === 'BILLABLE' && (
             <Input

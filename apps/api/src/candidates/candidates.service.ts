@@ -132,11 +132,17 @@ export class CandidatesService {
     id: string;
     status: CandidateStatus;
     category: EmployeeCategory;
+    benchStartDate?: Date | null;
     joinedOn: Date | null;
+    timesheetStartMonth?: string | null;
     contractEndDate: Date | null;
     releasedAt: Date | null;
   }): Promise<string[]> {
-    if (candidate.category !== EmployeeCategory.BILLABLE) return [];
+    const eligible =
+      candidate.category === EmployeeCategory.BILLABLE ||
+      (candidate.category === EmployeeCategory.BENCH &&
+        candidate.benchStartDate != null);
+    if (!eligible) return [];
     const due = dueTimesheetMonths(candidate, utcToday());
     if (!due.length) return [];
     const existing = await this.prisma.timesheet.findMany({
@@ -436,6 +442,7 @@ export class CandidatesService {
         roleTitle: billable ? dto.roleTitle?.trim() || null : null,
         sstReference: billable ? dto.sstReference?.trim() || null : null,
         joinedOn: dto.joinedOn ? new Date(dto.joinedOn) : null,
+        timesheetStartMonth: dto.timesheetStartMonth?.trim() || null,
         contractEndDate: dto.contractEndDate
           ? new Date(dto.contractEndDate)
           : null,
@@ -576,6 +583,8 @@ export class CandidatesService {
     if (dto.mobile !== undefined) data.mobile = dto.mobile?.trim() || null;
     if (dto.joinedOn !== undefined)
       data.joinedOn = dto.joinedOn ? new Date(dto.joinedOn) : null;
+    if (dto.timesheetStartMonth !== undefined)
+      data.timesheetStartMonth = dto.timesheetStartMonth?.trim() || null;
     if (dto.contractEndDate !== undefined)
       data.contractEndDate = dto.contractEndDate
         ? new Date(dto.contractEndDate)

@@ -5,6 +5,8 @@ import {
 } from '@nestjs/common';
 import {
   ApprovalStatus,
+  BillingType,
+  EmployeeCategory,
   InvoiceStatus,
   LeaveStatus,
   Prisma,
@@ -12,6 +14,7 @@ import {
 import {
   attendancePct,
   computeLeaveAndLopDays,
+  inclusiveCalendarDays,
 } from '@cdt/shared-utils';
 import { paginationMeta, paginationSkip } from '@cdt/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -27,7 +30,7 @@ import {
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { periodFromYearMonth, isCandidateEmployedInPeriod } from '../common/dates';
 import { throwConflictIfUnique, toNumber } from '../common/prisma-error';
-import { assertActiveBillable } from '../candidates/employee-category';
+import { assertEligibleForTimesheetOrInvoice } from '../candidates/employee-category';
 import {
   RejectTimesheetDto,
   RevertTimesheetStatusDto,
@@ -199,7 +202,6 @@ export class TimesheetsService {
       where: { id: dto.candidateId, organizationId, deletedAt: null },
     });
     if (!candidate) throw new NotFoundException('Candidate not found');
-    assertActiveBillable(candidate, 'timesheet');
 
     let periodStart: Date;
     let periodEnd: Date;
@@ -207,6 +209,38 @@ export class TimesheetsService {
       ({ periodStart, periodEnd } = periodFromYearMonth(dto.yearMonth));
     } catch {
       throw new BadRequestException('Invalid yearMonth; expected YYYY-MM');
+    }
+
+    assertEligibleForTimesheetOrInvoice(candidate, dto.yearMonth, 'timesheet');
+
+    // For a benched employee in their bench start month, cap periodEnd at benchStartDate
+    // so timesheets and leave/LOP overlap cover only days up to the bench start date.
+    if (
+      candidate.category === EmployeeCategory.BENCH &&
+      candidate.benchStartDate
+    ) {
+      const benchUtc = new Date(
+        Date.UTC(
+          candidate.benchStartDate.getUTCFullYear(),
+          candidate.benchStartDate.getUTCMonth(),
+          candidate.benchStartDate.getUTCDate(),
+        ),
+      );
+      if (benchUtc < periodEnd) {
+        periodEnd = benchUtc;
+      }
+    }
+
+    const maxPeriodDays = inclusiveCalendarDays(periodStart, periodEnd);
+    if (dto.workingDays > maxPeriodDays) {
+      throw new BadRequestException(
+        `Working days (${dto.workingDays}) cannot exceed the ${maxPeriodDays} calendar days in this period`,
+      );
+    }
+    if (dto.daysWorked > dto.workingDays) {
+      throw new BadRequestException(
+        `Days worked (${dto.daysWorked}) cannot exceed working days (${dto.workingDays})`,
+      );
     }
 
     if (
@@ -423,7 +457,7 @@ export class TimesheetsService {
       where: { timesheetId: id },
       select: { id: true },
     });
-    if (!existingInvoice) {
+    if (!existingInvoice && (await this.canAutoGenerateInvoice(before.candidateId))) {
       try {
         await this.invoices.generate(
           organizationId,
@@ -443,6 +477,25 @@ export class TimesheetsService {
     }
 
     return this.serialize(row);
+  }
+
+  private async canAutoGenerateInvoice(candidateId: string): Promise<boolean> {
+    const c = await this.prisma.candidate.findUnique({
+      where: { id: candidateId },
+      select: {
+        category: true,
+        billingType: true,
+        hourlyRate: true,
+        monthlyFixedAmount: true,
+      },
+    });
+    if (!c) return false;
+    if (c.category === EmployeeCategory.BILLABLE) return true;
+    const billingType = c.billingType ?? BillingType.HOURLY;
+    if (billingType === BillingType.HOURLY) {
+      return (toNumber(c.hourlyRate) ?? 0) > 0;
+    }
+    return (toNumber(c.monthlyFixedAmount) ?? 0) > 0;
   }
 
   async reject(
@@ -536,7 +589,11 @@ export class TimesheetsService {
       include: timesheetInclude,
     });
 
-    if (dto.status === ApprovalStatus.APPROVED && !before.invoice) {
+    if (
+      dto.status === ApprovalStatus.APPROVED &&
+      !before.invoice &&
+      (await this.canAutoGenerateInvoice(before.candidateId))
+    ) {
       try {
         await this.invoices.generate(
           organizationId,

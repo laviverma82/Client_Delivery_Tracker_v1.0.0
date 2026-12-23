@@ -26,7 +26,7 @@ import {
 } from '../common/client-scope';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { toNumber } from '../common/prisma-error';
-import { assertActiveBillable } from '../candidates/employee-category';
+import { assertEligibleForTimesheetOrInvoice } from '../candidates/employee-category';
 import {
   GenerateInvoiceDto,
   RejectInvoiceDto,
@@ -209,7 +209,11 @@ export class InvoicesService {
     if (timesheet.invoice) {
       throw new ConflictException('An invoice already exists for this timesheet');
     }
-    assertActiveBillable(timesheet.candidate, 'invoice');
+    assertEligibleForTimesheetOrInvoice(
+      timesheet.candidate,
+      timesheet.yearMonth,
+      'invoice',
+    );
 
     const billingType = timesheet.candidate.billingType ?? BillingType.HOURLY;
     const hourlyRate = toNumber(timesheet.candidate.hourlyRate);
@@ -430,16 +434,13 @@ export class InvoicesService {
   ) {
     const before = await this.findOne(user, id);
     const role = user.role;
-    const isAdminOrAo =
-      role === Role.ADMIN ||
-      role === 'ADMIN' ||
-      role === Role.ACCOUNT_OWNER ||
-      role === 'ACCOUNT_OWNER';
+    const isAdmin = role === Role.ADMIN || role === 'ADMIN';
+    const isAo = role === Role.ACCOUNT_OWNER || role === 'ACCOUNT_OWNER';
     const isDo = role === Role.DELIVERY_OWNER || role === 'DELIVERY_OWNER';
     const isFo = role === Role.FINANCE_OWNER || role === 'FINANCE_OWNER';
 
     if (before.status === InvoiceStatus.PENDING_REVIEW) {
-      if (!isAdminOrAo && !isDo) {
+      if (!isAdmin && !isAo && !isDo) {
         throw new ForbiddenException(
           'Only Delivery Owner, Account Owner, or Admin can reject draft invoices',
         );
@@ -448,9 +449,9 @@ export class InvoicesService {
       before.status === InvoiceStatus.APPROVED ||
       before.status === InvoiceStatus.SENT
     ) {
-      if (!isAdminOrAo && !isFo) {
+      if (!isAdmin && !isFo) {
         throw new ForbiddenException(
-          'Only Finance Owner, Account Owner, or Admin can reject approved or sent invoices',
+          'Only Finance Owner or Admin can reject approved or sent invoices',
         );
       }
     } else {

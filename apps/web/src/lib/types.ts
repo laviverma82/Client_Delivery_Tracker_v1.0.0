@@ -67,6 +67,7 @@ export interface Candidate {
   mobile?: string | null;
   roleTitle?: string | null;
   joinedOn?: string | null;
+  timesheetStartMonth?: string | null;
   contractEndDate?: string | null;
   projectAccount?: string | null;
   workLocation?: string | null;

@@ -75,7 +75,7 @@ export class InvoicesController {
   }
 
   @Post(':id/send')
-  @Roles(Role.ADMIN, Role.ACCOUNT_OWNER, Role.FINANCE_OWNER)
+  @Roles(Role.ADMIN, Role.FINANCE_OWNER)
   send(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
@@ -84,7 +84,7 @@ export class InvoicesController {
   }
 
   @Post(':id/mark-paid')
-  @Roles(Role.ADMIN, Role.ACCOUNT_OWNER, Role.FINANCE_OWNER)
+  @Roles(Role.ADMIN, Role.FINANCE_OWNER)
   markPaid(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
@@ -92,7 +92,7 @@ export class InvoicesController {
     return this.invoices.markPaid(user, id);
   }
 
-  /** Draft reject: ADM/AO/DO. Post-approve reject: ADM/AO/FO (enforced in service). */
+  /** Draft reject: ADM/AO/DO. Post-approve reject: ADM/FO (enforced in service). */
   @Post(':id/reject')
   @Roles(
     Role.ADMIN,

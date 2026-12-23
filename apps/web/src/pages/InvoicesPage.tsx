@@ -89,9 +89,7 @@ export default function InvoicesPage() {
     role === 'ACCOUNT_OWNER' ||
     role === 'DELIVERY_OWNER';
   const canFinanceLifecycle =
-    role === 'ADMIN' ||
-    role === 'ACCOUNT_OWNER' ||
-    role === 'FINANCE_OWNER';
+    role === 'ADMIN' || role === 'FINANCE_OWNER';
 
   const listQuery = useQuery({
     queryKey: ['invoices', tab, costCenterParam],
@@ -156,14 +154,13 @@ export default function InvoicesPage() {
       <PageHeader
         eyebrow="Billing"
         title="Invoices"
-        description="Delivery/Account approve drafts; Finance/Account manage sent and paid stages."
+        description="Delivery/Account approve drafts; Finance manages sent and paid stages."
       />
 
-      {role === 'DELIVERY_OWNER' && (
+      {(role === 'DELIVERY_OWNER' || role === 'ACCOUNT_OWNER') && (
         <Alert tone="info">
           You can approve or reject draft invoices. Later stages (Sent / Paid)
-          are managed by Finance Owner or Account Owner — you can still view
-          them here.
+          are managed by Finance Owner — you have read-only access to them here.
         </Alert>
       )}
       {role === 'FINANCE_OWNER' && (

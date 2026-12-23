@@ -10,7 +10,7 @@ export type CandidateComboboxProps = {
   value: string;
   selected?: Pick<
     Candidate,
-    'id' | 'publicId' | 'fullName' | 'client' | 'clientName' | 'status'
+    'id' | 'publicId' | 'fullName' | 'client' | 'clientName' | 'status' | 'category'
   > | null;
   onChange: (candidate: Candidate | null) => void;
   status?: string;
@@ -18,6 +18,7 @@ export type CandidateComboboxProps = {
   statuses?: string | string[];
   category?: string;
   clientId?: string;
+  filterItem?: (candidate: Candidate) => boolean;
   required?: boolean;
   placeholder?: string;
   disabled?: boolean;
@@ -38,6 +39,7 @@ export default function CandidateCombobox({
   statuses,
   category,
   clientId,
+  filterItem,
   required,
   placeholder = 'Search by name or public ID…',
   disabled,
@@ -90,12 +92,13 @@ export default function CandidateCombobox({
         ...(category ? { category } : {}),
         ...(clientId ? { clientId } : {}),
         q: debounced || undefined,
-        pageSize: 12,
+        pageSize: filterItem ? 50 : 12,
       }),
     enabled: open && (clientId === undefined || Boolean(clientId)),
   });
 
-  const items = data?.items ?? [];
+  const rawItems = data?.items ?? [];
+  const items = filterItem ? rawItems.filter(filterItem) : rawItems;
   const displaySelected =
     selected && selected.id === value
       ? selected
@@ -127,6 +130,11 @@ export default function CandidateCombobox({
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-slate-deep">
               {displaySelected.fullName}
+              {displaySelected.category === 'BENCH' ? (
+                <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[0.6875rem] font-medium text-amber-800">
+                  Bench
+                </span>
+              ) : null}
             </p>
             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
               <PublicId value={displaySelected.publicId} />
@@ -224,6 +232,11 @@ export default function CandidateCombobox({
                 >
                   <span className="text-sm font-medium text-slate-deep">
                     {c.fullName}
+                    {c.category === 'BENCH' ? (
+                      <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[0.6875rem] font-medium text-amber-800">
+                        Bench
+                      </span>
+                    ) : null}
                     {c.status === 'INACTIVE' ? (
                       <span className="ml-2 text-xs font-normal text-muted-foreground">
                         (Inactive)

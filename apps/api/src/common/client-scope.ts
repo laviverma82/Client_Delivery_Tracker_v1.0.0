@@ -144,7 +144,10 @@ export function candidateAccessWhere(
     return requestedClientId ? { clientId: requestedClientId } : {};
   }
   const seesNonClient =
-    (role === Role.DELIVERY_OWNER || role === 'DELIVERY_OWNER') &&
+    (role === Role.DELIVERY_OWNER ||
+      role === 'DELIVERY_OWNER' ||
+      role === Role.ACCOUNT_OWNER ||
+      role === 'ACCOUNT_OWNER') &&
     !requestedClientId;
   if (ownedClientIds.length === 0) {
     if (!seesNonClient) return null;
@@ -172,7 +175,10 @@ export function canAccessCandidate(
     return true;
   }
   return (
-    (role === Role.DELIVERY_OWNER || role === 'DELIVERY_OWNER') &&
+    (role === Role.DELIVERY_OWNER ||
+      role === 'DELIVERY_OWNER' ||
+      role === Role.ACCOUNT_OWNER ||
+      role === 'ACCOUNT_OWNER') &&
     NON_CLIENT_CATEGORIES.includes(candidate.category)
   );
 }

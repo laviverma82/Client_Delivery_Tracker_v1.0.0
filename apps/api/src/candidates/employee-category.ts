@@ -208,6 +208,46 @@ export function assertActiveBillable(
   throw new BadRequestException(message);
 }
 
+/**
+ * Allows ACTIVE+BILLABLE employees for any month, and ACTIVE+BENCH employees
+ * with a `benchStartDate` for months on or before the bench start month
+ * (so final pre-bench partial-month timesheets and invoices can be completed).
+ */
+export function assertEligibleForTimesheetOrInvoice(
+  candidate: {
+    status: CandidateStatus;
+    category: EmployeeCategory;
+    benchStartDate?: Date | null;
+  },
+  yearMonth: string,
+  action: 'timesheet' | 'invoice',
+): void {
+  if (
+    candidate.status === CandidateStatus.ACTIVE &&
+    candidate.category === EmployeeCategory.BILLABLE
+  ) {
+    return;
+  }
+  if (
+    candidate.status === CandidateStatus.ACTIVE &&
+    candidate.category === EmployeeCategory.BENCH &&
+    candidate.benchStartDate
+  ) {
+    const benchMonth = parseDateOnly(candidate.benchStartDate)
+      .toISOString()
+      .slice(0, 7);
+    if (yearMonth <= benchMonth) {
+      return;
+    }
+    throw new BadRequestException(
+      action === 'timesheet'
+        ? `Benched employee timesheets are only allowed up to their bench start month (${benchMonth})`
+        : `Benched employee invoices are only allowed up to their bench start month (${benchMonth})`,
+    );
+  }
+  assertActiveBillable(candidate, action);
+}
+
 export function computeBenchAging(
   benchStartDate: Date | null | undefined,
   today: Date = istToday(),

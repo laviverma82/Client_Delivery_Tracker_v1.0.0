@@ -57,3 +57,10 @@ export class UpdateUserDto {
   @MinLength(8)
   password?: string;
 }
+
+export class ResetPasswordDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(8)
+  password!: string;
+}

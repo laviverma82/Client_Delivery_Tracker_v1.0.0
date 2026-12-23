@@ -120,6 +120,8 @@ export function yearMonthsBetween(from: Date, to: Date): string[] {
 export function timesheetDueEndDate(
   candidate: {
     status: string;
+    category?: string | null;
+    benchStartDate?: Date | null;
     contractEndDate?: Date | null;
     releasedAt?: Date | null;
   },
@@ -131,6 +133,14 @@ export function timesheetDueEndDate(
     return employmentEnd;
   }
 
+  if (candidate.category === 'BENCH') {
+    if (!candidate.benchStartDate) return null;
+    if (employmentEnd && employmentEnd < candidate.benchStartDate) {
+      return employmentEnd;
+    }
+    return candidate.benchStartDate;
+  }
+
   const prevMonthEnd = previousMonthEndDate(asOf);
   if (employmentEnd && employmentEnd < prevMonthEnd) {
     return employmentEnd;
@@ -138,11 +148,14 @@ export function timesheetDueEndDate(
   return prevMonthEnd;
 }
 
-/** Due timesheet months (join → due end) for a candidate as of `asOf`. */
+/** Due timesheet months (max(join, timesheetStartMonth) → due end) for a candidate as of `asOf`. */
 export function dueTimesheetMonths(
   candidate: {
     status: string;
+    category?: string | null;
+    benchStartDate?: Date | null;
     joinedOn?: Date | null;
+    timesheetStartMonth?: string | null;
     contractEndDate?: Date | null;
     releasedAt?: Date | null;
   },
@@ -150,7 +163,13 @@ export function dueTimesheetMonths(
 ): string[] {
   const end = timesheetDueEndDate(candidate, asOf);
   if (!end) return [];
-  const start = candidate.joinedOn ?? end;
+  let start = candidate.joinedOn ?? end;
+  const tsMonth = candidate.timesheetStartMonth?.trim();
+  if (tsMonth && /^\d{4}-\d{2}$/.test(tsMonth)) {
+    const tsStart = periodFromYearMonth(tsMonth).periodStart;
+    start = candidate.joinedOn ? (tsStart > candidate.joinedOn ? tsStart : candidate.joinedOn) : tsStart;
+  }
+  if (start > end) return [];
   return yearMonthsBetween(start, end);
 }
 
@@ -158,7 +177,10 @@ export function dueTimesheetMonths(
 export function missingDueTimesheetMonths(
   candidate: {
     status: string;
+    category?: string | null;
+    benchStartDate?: Date | null;
     joinedOn?: Date | null;
+    timesheetStartMonth?: string | null;
     contractEndDate?: Date | null;
     releasedAt?: Date | null;
   },

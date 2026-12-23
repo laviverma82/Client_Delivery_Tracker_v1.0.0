@@ -84,6 +84,7 @@ export default function CandidateDetailPage() {
   const isAdmin = user?.role === 'ADMIN';
   const canManage =
     user?.role === 'ADMIN' || user?.role === 'DELIVERY_OWNER';
+  const canEdit = canManage || user?.role === 'ACCOUNT_OWNER';
 
   const detailQuery = useQuery({
     queryKey: ['candidates', id],
@@ -285,7 +286,7 @@ export default function CandidateDetailPage() {
         description="Overview, leave, timesheets, and delivery reviews."
         actions={
           <div className="flex flex-wrap gap-2">
-            {canManage && (
+            {canEdit && (
               <Link
                 to={`/employees?edit=${candidate.id}`}
                 className={btnSecondary}
@@ -313,7 +314,7 @@ export default function CandidateDetailPage() {
                 {deleteMut.isPending ? 'Deleting…' : 'Delete'}
               </button>
             )}
-            {canManage &&
+            {canEdit &&
             candidate.status === 'ACTIVE' &&
             (candidate.category ?? 'BILLABLE') === 'BILLABLE' ? (
               <button
@@ -328,7 +329,7 @@ export default function CandidateDetailPage() {
                 End placement
               </button>
             ) : null}
-            {canManage && candidate.status === 'ACTIVE' ? (
+            {canEdit && candidate.status === 'ACTIVE' ? (
               <button
                 type="button"
                 className={btnDanger}
@@ -364,7 +365,8 @@ export default function CandidateDetailPage() {
         </Alert>
       )}
 
-      {category === 'BILLABLE' && missingMonths.length > 0 && (
+      {(category === 'BILLABLE' || category === 'BENCH') &&
+        missingMonths.length > 0 && (
         <Alert tone="warning" className="mb-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>
@@ -429,6 +431,12 @@ export default function CandidateDetailPage() {
             />
           )}
           <Field label="Joined on" value={formatDate(candidate.joinedOn)} />
+          {candidate.timesheetStartMonth && (
+            <Field
+              label="Timesheet start month"
+              value={candidate.timesheetStartMonth}
+            />
+          )}
           <Field label="Email" value={candidate.email ?? '—'} />
           <Field label="Mobile" value={candidate.mobile ?? '—'} />
           <Field label="Employment status" value={<StatusPill status={candidate.status} />} />

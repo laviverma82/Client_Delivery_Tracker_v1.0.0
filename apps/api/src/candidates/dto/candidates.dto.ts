@@ -7,6 +7,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Min,
   MinLength,
 } from 'class-validator';
@@ -61,6 +62,14 @@ export class CreateCandidateDto {
   @IsOptional()
   @IsDateString()
   joinedOn?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-12',
+    description: 'Optional YYYY-MM month to start tracking due/missing timesheets',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}$/, { message: 'timesheetStartMonth must be YYYY-MM' })
+  timesheetStartMonth?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -216,6 +225,14 @@ export class UpdateCandidateDto {
   @IsOptional()
   @IsDateString()
   joinedOn?: string | null;
+
+  @ApiPropertyOptional({
+    example: '2026-12',
+    description: 'Optional YYYY-MM month to start tracking due/missing timesheets',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}$/, { message: 'timesheetStartMonth must be YYYY-MM' })
+  timesheetStartMonth?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

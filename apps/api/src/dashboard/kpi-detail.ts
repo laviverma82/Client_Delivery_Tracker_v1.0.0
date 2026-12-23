@@ -695,17 +695,27 @@ export async function fetchKpiDetail(
           throw new Error('Invalid detailMonth; expected YYYY-MM');
         }
       }
+      const timesheetEligibleWhere: Prisma.CandidateWhereInput = {
+        ...employeeScope,
+        status: {
+          in: [CandidateStatus.ACTIVE, CandidateStatus.INACTIVE],
+        },
+        OR: [
+          { category: EmployeeCategory.BILLABLE },
+          {
+            category: EmployeeCategory.BENCH,
+            benchStartDate: { not: null },
+          },
+        ],
+      };
       const [eligibleCandidates, timesheets] = await Promise.all([
         prisma.candidate.findMany({
-          where: {
-            ...billableCandidate,
-            status: {
-              in: [CandidateStatus.ACTIVE, CandidateStatus.INACTIVE],
-            },
-          },
+          where: timesheetEligibleWhere,
           select: {
             ...candidateSelect,
+            benchStartDate: true,
             joinedOn: true,
+            timesheetStartMonth: true,
             contractEndDate: true,
           },
           orderBy: { publicId: 'asc' },
@@ -715,12 +725,7 @@ export async function fetchKpiDetail(
           where: {
             organizationId: params.organizationId,
             deletedAt: null,
-            candidate: {
-              ...billableCandidate,
-              status: {
-                in: [CandidateStatus.ACTIVE, CandidateStatus.INACTIVE],
-              },
-            },
+            candidate: timesheetEligibleWhere,
           },
           select: { candidateId: true, yearMonth: true },
         }),

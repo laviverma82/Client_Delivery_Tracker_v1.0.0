@@ -83,13 +83,13 @@ export class CandidatesController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.DELIVERY_OWNER)
+  @Roles(Role.ADMIN, Role.DELIVERY_OWNER, Role.ACCOUNT_OWNER)
   create(@Body() dto: CreateCandidateDto, @CurrentUser() user: AuthUser) {
     return this.candidates.create(user, dto);
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN, Role.DELIVERY_OWNER)
+  @Roles(Role.ADMIN, Role.DELIVERY_OWNER, Role.ACCOUNT_OWNER)
   update(
     @Param('id') id: string,
     @Body() dto: UpdateCandidateDto,
@@ -108,7 +108,7 @@ export class CandidatesController {
   }
 
   @Post(':id/end-placement')
-  @Roles(Role.ADMIN, Role.DELIVERY_OWNER)
+  @Roles(Role.ADMIN, Role.DELIVERY_OWNER, Role.ACCOUNT_OWNER)
   endPlacement(
     @Param('id') id: string,
     @Body() dto: EndPlacementDto,
@@ -119,7 +119,7 @@ export class CandidatesController {
 
   /** @deprecated Prefer end-placement; semantics are now Active + Bench. */
   @Post(':id/release')
-  @Roles(Role.ADMIN, Role.DELIVERY_OWNER)
+  @Roles(Role.ADMIN, Role.DELIVERY_OWNER, Role.ACCOUNT_OWNER)
   release(
     @Param('id') id: string,
     @Body() dto: ReleaseCandidateDto,
@@ -129,7 +129,7 @@ export class CandidatesController {
   }
 
   @Post(':id/mark-inactive')
-  @Roles(Role.ADMIN, Role.DELIVERY_OWNER)
+  @Roles(Role.ADMIN, Role.DELIVERY_OWNER, Role.ACCOUNT_OWNER)
   markInactive(
     @Param('id') id: string,
     @Body() dto: MarkInactiveDto,

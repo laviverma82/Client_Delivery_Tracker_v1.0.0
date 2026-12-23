@@ -126,6 +126,88 @@ function timesheetPeriodDates(t: Timesheet) {
   };
 }
 
+function countWeekdaysInclusive(start: Date, end: Date): number {
+  let count = 0;
+  const cur = new Date(
+    Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()),
+  );
+  const last = new Date(
+    Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()),
+  );
+  while (cur <= last) {
+    const day = cur.getUTCDay();
+    if (day !== 0 && day !== 6) count += 1;
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return count;
+}
+
+function getBenchPeriodInfo(
+  candidate: Candidate | null,
+  yearMonth: string,
+) {
+  const period = periodFromYearMonth(yearMonth);
+  if (!period) return null;
+  const fullDays =
+    Math.round(
+      (period.periodEnd.getTime() - period.periodStart.getTime()) / 86_400_000,
+    ) + 1;
+
+  if (candidate?.category !== 'BENCH' || !candidate.benchStartDate) {
+    return {
+      isBench: false,
+      blocked: false,
+      isPartialBenchMonth: false,
+      benchDateStr: null as string | null,
+      benchMonth: null as string | null,
+      periodStart: period.periodStart,
+      periodEnd: period.periodEnd,
+      maxCalendarDays: fullDays,
+      defaultWorkingDays: 22,
+    };
+  }
+
+  const benchDateStr = candidate.benchStartDate.slice(0, 10);
+  const benchMonth = benchDateStr.slice(0, 7);
+  if (yearMonth > benchMonth) {
+    return {
+      isBench: true,
+      blocked: true,
+      isPartialBenchMonth: false,
+      benchDateStr,
+      benchMonth,
+      periodStart: period.periodStart,
+      periodEnd: period.periodEnd,
+      maxCalendarDays: 0,
+      defaultWorkingDays: 0,
+    };
+  }
+
+  const [by, bm, bd] = benchDateStr.split('-').map(Number);
+  const benchUtc = new Date(Date.UTC(by, bm - 1, bd));
+  const isPartialBenchMonth = benchUtc < period.periodEnd;
+  const effectiveEnd = isPartialBenchMonth ? benchUtc : period.periodEnd;
+  const maxCalendarDays =
+    Math.round(
+      (effectiveEnd.getTime() - period.periodStart.getTime()) / 86_400_000,
+    ) + 1;
+  const defaultWorkingDays = isPartialBenchMonth
+    ? countWeekdaysInclusive(period.periodStart, effectiveEnd)
+    : 22;
+
+  return {
+    isBench: true,
+    blocked: false,
+    isPartialBenchMonth,
+    benchDateStr,
+    benchMonth,
+    periodStart: period.periodStart,
+    periodEnd: effectiveEnd,
+    maxCalendarDays,
+    defaultWorkingDays,
+  };
+}
+
 export default function TimesheetsPage() {
   const { user } = useAuth();
   const { costCenterParam } = useCostCenter();
@@ -266,9 +348,13 @@ export default function TimesheetsPage() {
     enabled: formOpen && Boolean(form.candidateId),
   });
 
+  const benchInfo = useMemo(
+    () => getBenchPeriodInfo(selectedCandidate, form.yearMonth),
+    [selectedCandidate, form.yearMonth],
+  );
+
   const approvedLeaveDays = useMemo(() => {
-    const period = periodFromYearMonth(form.yearMonth);
-    if (!period || !leavesQuery.data?.items) return 0;
+    if (!benchInfo || benchInfo.blocked || !leavesQuery.data?.items) return 0;
     return leavesQuery.data.items.reduce((sum, leave) => {
       if (leave.status !== 'APPROVED') return sum;
       return (
@@ -276,12 +362,12 @@ export default function TimesheetsPage() {
         overlapInclusiveDays(
           new Date(leave.startDate),
           new Date(leave.endDate),
-          period.periodStart,
-          period.periodEnd,
+          benchInfo.periodStart,
+          benchInfo.periodEnd,
         )
       );
     }, 0);
-  }, [form.yearMonth, leavesQuery.data]);
+  }, [benchInfo, leavesQuery.data]);
 
   const workingDaysNum = Number(form.workingDays);
   const suggestedDaysWorked =
@@ -416,8 +502,20 @@ export default function TimesheetsPage() {
       setError('Select a month.');
       return;
     }
+    if (benchInfo?.blocked) {
+      setError(
+        `Benched employee timesheets are only allowed up to their bench start month (${benchInfo.benchMonth}).`,
+      );
+      return;
+    }
     if (!Number.isFinite(workingDaysNum) || workingDaysNum < 0) {
       setError('Enter valid working days.');
+      return;
+    }
+    if (benchInfo && workingDaysNum > benchInfo.maxCalendarDays) {
+      setError(
+        `Working days (${workingDaysNum}) cannot exceed the ${benchInfo.maxCalendarDays} calendar days in this period.`,
+      );
       return;
     }
     if (daysWorkedNum == null || !Number.isFinite(daysWorkedNum) || daysWorkedNum < 0) {
@@ -762,22 +860,70 @@ export default function TimesheetsPage() {
           <CandidateCombobox
             required
             status="ACTIVE"
-            category="BILLABLE"
-            placeholder="Search active billable employees…"
+            filterItem={(c) =>
+              c.category === 'BILLABLE' ||
+              (c.category === 'BENCH' &&
+                Boolean(c.benchStartDate) &&
+                (!form.yearMonth ||
+                  form.yearMonth <= c.benchStartDate!.slice(0, 7)))
+            }
+            placeholder="Search active billable or recently benched employees…"
             value={form.candidateId}
             selected={selectedCandidate}
             onChange={(c) => {
               setSelectedCandidate(c);
               setDaysWorkedTouched(false);
+              const nextInfo = getBenchPeriodInfo(c, form.yearMonth);
               setForm((f) => ({
                 ...f,
                 candidateId: c?.id ?? '',
                 daysWorked: '',
                 remarks: '',
-                workingDays: '22',
+                workingDays: String(nextInfo?.defaultWorkingDays ?? 22),
               }));
             }}
           />
+
+          {benchInfo?.isBench && (
+            <Alert tone={benchInfo.blocked ? 'error' : 'info'}>
+              <span>
+                {benchInfo.blocked ? (
+                  <>
+                    Moved to bench on{' '}
+                    <strong className="font-semibold">
+                      {benchInfo.benchDateStr}
+                    </strong>
+                    . Timesheets are only allowed up to{' '}
+                    <strong className="font-semibold">
+                      {benchInfo.benchMonth}
+                    </strong>
+                    .
+                  </>
+                ) : benchInfo.isPartialBenchMonth ? (
+                  <>
+                    Moved to bench on{' '}
+                    <strong className="font-semibold">
+                      {benchInfo.benchDateStr}
+                    </strong>
+                    . Fill timesheet up to the bench start date (max{' '}
+                    <strong className="font-semibold">
+                      {benchInfo.maxCalendarDays}
+                    </strong>{' '}
+                    calendar days).
+                  </>
+                ) : (
+                  <>
+                    Moved to bench on{' '}
+                    <strong className="font-semibold">
+                      {benchInfo.benchDateStr}
+                    </strong>
+                    . Filling timesheet for an earlier month (
+                    {monthLabel(form.yearMonth)}).
+                  </>
+                )}
+              </span>
+            </Alert>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <Input
@@ -787,11 +933,19 @@ export default function TimesheetsPage() {
               required
               value={form.yearMonth}
               onChange={(e) => {
+                const nextMonth = e.target.value;
                 setDaysWorkedTouched(false);
+                const nextInfo = getBenchPeriodInfo(
+                  selectedCandidate,
+                  nextMonth,
+                );
                 setForm((f) => ({
                   ...f,
-                  yearMonth: e.target.value,
+                  yearMonth: nextMonth,
                   daysWorked: '',
+                  workingDays: nextInfo?.isPartialBenchMonth
+                    ? String(nextInfo.defaultWorkingDays)
+                    : f.workingDays,
                 }));
               }}
             />
@@ -803,6 +957,7 @@ export default function TimesheetsPage() {
                 id="ts-working"
                 type="number"
                 min={0}
+                max={benchInfo?.maxCalendarDays || undefined}
                 step={0.5}
                 required
                 className={fieldClass}
@@ -812,18 +967,22 @@ export default function TimesheetsPage() {
                 }
               />
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {[20, 21, 22, 23].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() =>
-                      setForm((f) => ({ ...f, workingDays: String(n) }))
-                    }
-                    className="rounded-md border border-border px-2 py-1 text-[0.6875rem] font-medium text-muted-foreground transition hover:border-primary/40 hover:bg-primary/5 hover:text-foreground"
-                  >
-                    {n}d
-                  </button>
-                ))}
+                {[20, 21, 22, 23]
+                  .filter(
+                    (n) => !benchInfo || n <= benchInfo.maxCalendarDays,
+                  )
+                  .map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() =>
+                        setForm((f) => ({ ...f, workingDays: String(n) }))
+                      }
+                      className="rounded-md border border-border px-2 py-1 text-[0.6875rem] font-medium text-muted-foreground transition hover:border-primary/40 hover:bg-primary/5 hover:text-foreground"
+                    >
+                      {n}d
+                    </button>
+                  ))}
               </div>
             </div>
           </div>

@@ -251,6 +251,7 @@ model Candidate {
   roleTitle                String?          @map("role_title")
   sstReference             String?          @map("sst_reference")
   joinedOn                 DateTime?        @map("joined_on") @db.Date
+  timesheetStartMonth      String?          @map("timesheet_start_month")
   contractEndDate          DateTime?        @map("contract_end_date") @db.Date
   projectAccount           String?          @map("project_account")
   workLocation             String?          @map("work_location")

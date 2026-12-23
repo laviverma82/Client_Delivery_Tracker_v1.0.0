@@ -90,6 +90,12 @@ export default function SettingsUsersPage() {
   const [editRole, setEditRole] = useState('DELIVERY_OWNER');
   const [editEmail, setEditEmail] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
+  const [resetUser, setResetUser] = useState<UserRow | null>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetConfirm, setResetConfirm] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const isAdmin = user?.role === 'ADMIN';
 
   const listQuery = useQuery({
@@ -124,6 +130,25 @@ export default function SettingsUsersPage() {
       await qc.invalidateQueries({ queryKey: ['users'] });
     },
     onError: (err) => setEditError(apiErrorMessage(err)),
+  });
+
+  const resetMut = useMutation({
+    mutationFn: () => {
+      if (!resetUser) throw new Error('No user selected');
+      return usersApi.resetPassword(resetUser.id, resetPassword);
+    },
+    onSuccess: () => {
+      const targetEmail = resetUser?.email ?? '';
+      setResetUser(null);
+      setResetPassword('');
+      setResetConfirm('');
+      setShowResetPassword(false);
+      setResetError(null);
+      setNotice(
+        `Password reset for ${targetEmail}. Existing sessions have been signed out.`,
+      );
+    },
+    onError: (err) => setResetError(apiErrorMessage(err)),
   });
 
   const deleteMut = useMutation({
@@ -189,6 +214,12 @@ export default function SettingsUsersPage() {
         }
       />
 
+      {notice && (
+        <Alert tone="info" className="mb-4">
+          {notice}
+        </Alert>
+      )}
+
       {deleteError && (
         <Alert tone="error" className="mb-4">
           {deleteError}
@@ -233,6 +264,20 @@ export default function SettingsUsersPage() {
                           onClick={() => openEdit(u)}
                         >
                           Edit role
+                        </button>
+                        <button
+                          type="button"
+                          className={btnSecondary}
+                          onClick={() => {
+                            setResetUser(u);
+                            setResetPassword('');
+                            setResetConfirm('');
+                            setShowResetPassword(false);
+                            setResetError(null);
+                            setNotice(null);
+                          }}
+                        >
+                          Reset password
                         </button>
                         <button
                           type="button"
@@ -415,6 +460,112 @@ export default function SettingsUsersPage() {
                 }
               >
                 {updateMut.isPending ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(resetUser)}
+        title="Reset password"
+        onClose={() => {
+          setResetUser(null);
+          setResetPassword('');
+          setResetConfirm('');
+          setShowResetPassword(false);
+          setResetError(null);
+        }}
+      >
+        {resetUser && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setResetError(null);
+              if (resetPassword.length < 8) {
+                setResetError('Password must be at least 8 characters');
+                return;
+              }
+              if (resetPassword !== resetConfirm) {
+                setResetError('Passwords do not match');
+                return;
+              }
+              resetMut.mutate();
+            }}
+            className="space-y-3"
+          >
+            <p className="text-sm text-muted-foreground">
+              Set a new password for <strong>{resetUser.fullName}</strong> (
+              {resetUser.email}). Their existing sessions will be signed out.
+            </p>
+            <div>
+              <label className={labelClass} htmlFor="reset-new-password">
+                New password
+              </label>
+              <div className="relative">
+                <input
+                  id="reset-new-password"
+                  type={showResetPassword ? 'text' : 'password'}
+                  className={`${fieldClass} pr-10`}
+                  required
+                  minLength={8}
+                  placeholder="At least 8 characters"
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  aria-label={
+                    showResetPassword ? 'Hide password' : 'Show password'
+                  }
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  onClick={() => setShowResetPassword((s) => !s)}
+                >
+                  <EyeIcon open={showResetPassword} />
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className={labelClass} htmlFor="reset-confirm-password">
+                Confirm new password
+              </label>
+              <input
+                id="reset-confirm-password"
+                type={showResetPassword ? 'text' : 'password'}
+                className={fieldClass}
+                required
+                minLength={8}
+                placeholder="Re-enter new password"
+                value={resetConfirm}
+                onChange={(e) => setResetConfirm(e.target.value)}
+              />
+            </div>
+            {resetError && (
+              <Alert tone="error" className="!mb-0">
+                {resetError}
+              </Alert>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                className={btnSecondary}
+                disabled={resetMut.isPending}
+                onClick={() => {
+                  setResetUser(null);
+                  setResetPassword('');
+                  setResetConfirm('');
+                  setShowResetPassword(false);
+                  setResetError(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={btnPrimary}
+                disabled={resetMut.isPending}
+              >
+                {resetMut.isPending ? 'Resetting…' : 'Reset password'}
               </button>
             </div>
           </form>

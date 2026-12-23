@@ -438,15 +438,24 @@ export class DashboardService {
       },
     ];
 
+    const timesheetEligibleWhere: Prisma.CandidateWhereInput = {
+      ...employeeScope,
+      status: { in: [CandidateStatus.ACTIVE, CandidateStatus.INACTIVE] },
+      OR: [
+        { category: EmployeeCategory.BILLABLE },
+        {
+          category: EmployeeCategory.BENCH,
+          benchStartDate: { not: null },
+        },
+      ],
+    };
+
     const timesheetsByCandidate = new Map<string, Set<string>>();
     for (const t of await this.prisma.timesheet.findMany({
       where: {
         organizationId,
         deletedAt: null,
-        candidate: {
-          ...billableCandidate,
-          status: { in: [CandidateStatus.ACTIVE, CandidateStatus.INACTIVE] },
-        },
+        candidate: timesheetEligibleWhere,
       },
       select: { candidateId: true, yearMonth: true },
     })) {
@@ -459,14 +468,14 @@ export class DashboardService {
     }
 
     const timesheetEligible = await this.prisma.candidate.findMany({
-      where: {
-        ...billableCandidate,
-        status: { in: [CandidateStatus.ACTIVE, CandidateStatus.INACTIVE] },
-      },
+      where: timesheetEligibleWhere,
       select: {
         id: true,
         status: true,
+        category: true,
+        benchStartDate: true,
         joinedOn: true,
+        timesheetStartMonth: true,
         contractEndDate: true,
         releasedAt: true,
       },

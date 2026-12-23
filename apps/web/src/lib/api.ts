@@ -397,6 +397,8 @@ export const usersApi = {
   create: (body: Record<string, unknown>) => postOne<UserRow>('/users', body),
   update: (id: string, body: Record<string, unknown>) =>
     patchOne<UserRow>(`/users/${id}`, body),
+  resetPassword: (id: string, password: string) =>
+    postOne<{ success: boolean }>(`/users/${id}/reset-password`, { password }),
   remove: (id: string) => deleteOne(`/users/${id}`),
 };
 

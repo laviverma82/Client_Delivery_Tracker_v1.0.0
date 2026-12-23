@@ -14,7 +14,11 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { UsersService } from './users.service';
-import { CreateUserDto, UpdateUserDto } from './dto/users.dto';
+import {
+  CreateUserDto,
+  ResetPasswordDto,
+  UpdateUserDto,
+} from './dto/users.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -67,6 +71,15 @@ export class UsersController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.users.update(user.organizationId, id, dto);
+  }
+
+  @Post(':id/reset-password')
+  resetPassword(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ResetPasswordDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.users.resetPassword(user.organizationId, id, dto, user.id);
   }
 
   @Delete(':id')

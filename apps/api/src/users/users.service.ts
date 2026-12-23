@@ -7,7 +7,12 @@ import * as bcrypt from 'bcryptjs';
 import { Role } from '@prisma/client';
 import { paginationMeta, paginationSkip } from '@cdt/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateUserDto, UpdateUserDto } from './dto/users.dto';
+import { AuditService } from '../audit/audit.service';
+import {
+  CreateUserDto,
+  ResetPasswordDto,
+  UpdateUserDto,
+} from './dto/users.dto';
 
 const userSelect = {
   id: true,
@@ -21,7 +26,10 @@ const userSelect = {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   async findAll(organizationId: string, page = 1, pageSize = 20) {
     const where = { organizationId, deletedAt: null };
@@ -127,6 +135,40 @@ export class UsersService {
     await this.prisma.user.update({
       where: { id },
       data: { deletedAt: new Date(), isActive: false },
+    });
+    return { success: true };
+  }
+
+  async resetPassword(
+    organizationId: string,
+    id: string,
+    dto: ResetPasswordDto,
+    actorUserId: string,
+  ) {
+    const target = await this.findOne(organizationId, id);
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id },
+        data: { passwordHash },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: now },
+      }),
+    ]);
+    await this.audit.record({
+      organizationId,
+      actorUserId,
+      action: 'RESET_PASSWORD',
+      entityType: 'User',
+      entityId: target.id,
+      after: {
+        email: target.email,
+        fullName: target.fullName,
+        sessionsRevoked: true,
+      },
     });
     return { success: true };
   }
